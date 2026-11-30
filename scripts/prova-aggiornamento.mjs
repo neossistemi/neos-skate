@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { aggiorna } from '../lib/aggiornamento.js';
-import { ELENCO, CALENDARIO_FISR } from '../lib/federazione.js';
+import { ELENCO, CALENDARIO_FISR, EVENTI_FISR } from '../lib/federazione.js';
 
 const radice = process.argv[2] || 'archivio';
 const cartelle = Object.fromEntries(readdirSync(radice, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => [d.name.split('_').pop(), join(radice, d.name)]));
@@ -20,6 +20,10 @@ async function scarica(url, { corpo } = {}) {
   if (url === CALENDARIO_FISR) {
     const riga = (d, n, l) => `<tr> <td align="center">${d}</td> <td>${n}</td> <td>${l}</td> <td>ORG</td> <td></td> </tr>`;
     return `<div class="title"> Calendario 2026/27</div> <div id="t_mese_2612"><table><tr class="table_header"> <td>Data</td> <td>Evento</td> <td>localita'</td> </tr>${riga('08/12', '49° GRAN PREMIO INDOOR CITT\u00c3\u00a0 DI IMOLA', 'IMOLA')}${garaNuova ? riga('12-13/12', 'TROFEO DI PROVA<br><i>Attivita\' non ancora autorizzata</i>', 'Fabriano (AN)') : ''}</table></div>`;
+  }
+  if (url.startsWith(EVENTI_FISR)) {
+    const scheda = (g1, m1, g2, m2, t) => `<div class="eve_card"> <div class="data"> <a href="x"> <span class="giorno">${g1}</span> <span class="mese">${m1}</span> </a> </div> <div class="data fine"> <a href="x"> <span class="giorno">${g2}</span> <span class="mese">${m2}</span> </a> </div> <h3> <a href="/corsa/calendario-eventi/event/1.html">${t}</a> </h3> </div>`;
+    return url.includes('start=10') ? scheda(18, 'Lug', 25, 'Lug', 'Campionati Europei cat. A/J/S') : scheda(19, 'Feb', 21, 'Feb', 'Campionato Italiano Indoor cat. R') + scheda(26, 'Mag', 29, 'Mag', 'Campionato Italiano pista cat. A/J/S') + '<a href="/corsa/calendario-eventi.html?start=10">2</a>';
   }
   if (url === ELENCO) {
     const anno = Number(corpo.split('=')[1]);
@@ -61,7 +65,8 @@ attesi('i dati sono identici a quelli costruiti dall\'archivio', JSON.stringify(
 r = await giro(3, 'gara ancora "calda", nessuna novità');
 attesi('guarda solo l\'indice, nessuna pagina', richieste.length === 1 && r.pagineLette === 0);
 const cal = await magazzino.leggi('dati/calendario');
-attesi('ha letto il calendario federale e riparato le lettere accentate', cal?.length === 1 && cal[0].dal === '2026-12-08' && cal[0].nome.includes('CITTà'));
+attesi('ha letto il calendario gare e riparato le lettere accentate', cal?.[0]?.dal === '2026-12-08' && cal[0].nome.includes('CITTà'));
+attesi('ha aggiunto gli eventi federali delle due pagine, con l\'anno giusto', cal?.length === 4 && cal[1].dal === '2027-02-19' && cal[1].al === '2027-02-21' && cal[3].dal === '2027-07-18');
 
 // una stampa nuova: cambia l'ora nell'indice, stella sulla pagina, risultato corretto
 const indice = leggiFile('408378', 'index.php');
@@ -104,7 +109,7 @@ attesi('anche nel fine settimana senza gare controlla ogni 4 ore', !r.saltato &&
 r = await giro(SAB + 10, 'dieci minuti dopo'); attesi('salta', r.saltato === true);
 garaNuova = true;
 r = await giro(SAB + 24 * 60, 'domenica: la federazione ha aggiunto una gara per il 12-13 dicembre');
-attesi('rilegge il calendario una volta al giorno e trova la gara nuova', r.calendario === 2);
+attesi('rilegge il calendario una volta al giorno e trova la gara nuova', r.calendario === 5);
 const IMOLA = 8 * 24 * 60 + 12 * 60;       // martedì 8/12 alle 08:00, gara in calendario
 r = await giro(IMOLA, 'giorno di gara in calendario (Imola, 8 dicembre)');
 attesi('nel giorno di gara controlla ogni minuto', !r.saltato && r.modo === 'giorno di gara' && r.ogniMinuti === 1);
