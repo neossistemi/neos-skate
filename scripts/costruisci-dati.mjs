@@ -4,6 +4,7 @@ import { readFileSync, readdirSync, existsSync, writeFileSync, mkdirSync } from 
 import { join } from 'node:path';
 import { componiEvento } from '../lib/bacheca.js';
 import { idEvento, prepara, unisciAtleti, unisciEventi } from '../lib/dati.js';
+import { CALENDARIO } from '../lib/calendario.js';
 
 const radice = process.argv[2] || 'archivio';
 const uscita = process.argv[3] || 'sito/dati';
@@ -23,5 +24,6 @@ for (const cartella of readdirSync(radice, { withFileTypes: true }).filter((d) =
   console.log(id, '·', p.riepilogo.gare, 'gare ·', p.riepilogo.atleti, 'atleti');
 }
 writeFileSync(join(uscita, 'eventi.json'), JSON.stringify(eventi, null, 1));
+writeFileSync(join(uscita, 'calendario.json'), '[\n' + CALENDARIO.map((c) => JSON.stringify(c)).join(',\n') + '\n]\n');
 writeFileSync(join(uscita, 'atleti.json'), '[\n' + atleti.map((r) => JSON.stringify(r)).join(',\n') + '\n]\n');
 console.log(eventi.length, 'gare ·', atleti.length, 'atleti');

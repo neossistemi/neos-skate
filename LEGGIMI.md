@@ -50,9 +50,22 @@ Serve solo Node 20 o superiore, senza installare nulla.
 - Ogni bacheca resta al suo indirizzo `…/bacheca_virtuale/segretari/<numero>/index.php` finché quel segretario non la riusa.
 - Dopo l'omologazione nell'archivio federale restano solo le classifiche finali: batterie e turni vanno salvati prima.
 
+## Ogni quanto controlla
+
+I tempi si cambiano in `lib/impostazioni.js`. La funzione Netlify parte ogni minuto, ma quando non è il momento esce subito.
+
+| Momento | Controllo |
+|---|---|
+| Gara in corso (bacheca cambiata da meno di 45 minuti) | ogni minuto |
+| Giorno di gara in calendario, dalle 7 alle 23 | ogni minuto |
+| Sabato e domenica senza gare note, dalle 7 alle 23 | ogni 10 minuti |
+| Tutti gli altri momenti | ogni 4 ore |
+
+I giorni di gara vengono da `lib/calendario.js` e dalle date delle bacheche già viste.
+
 ## Come si aggiorna da sola
 
-1. Ogni 5 minuti (ogni 2 se c'è una gara in corso) legge la sezione "Bacheche virtuali" della pagina federale dei risultati.
+1. A ogni controllo (al massimo ogni 2 minuti durante le gare) legge la sezione "Bacheche virtuali" della pagina federale dei risultati.
 2. Per ogni bacheca nuova o cambiata legge l'indice, poi le pagine mancanti e quelle con la stella, a lotti di 90 per giro.
 3. Ogni mezz'ora, se la gara è cambiata, rilegge tutto: le correzioni non sempre hanno la stella.
 4. A gare finite fa solo il controllo dell'elenco. Le pagine originali restano salvate e si scaricano da `/api/grezzo/<id>` per metterle in `archivio/`.

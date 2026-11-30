@@ -1,5 +1,7 @@
 // Dà all'app i dati salvati dalla funzione di aggiornamento.
 import { getStore } from '@netlify/blobs';
+import { ritmo } from '../../lib/aggiornamento.js';
+import { IMPOSTAZIONI } from '../../lib/impostazioni.js';
 
 const risposta = (dato, stato = 200, secondi = 15) => new Response(JSON.stringify(dato), {
   status: stato,
@@ -24,7 +26,9 @@ export default async (req) => {
     }
     if (percorso === 'stato') {
       const s = (await leggi('stato')) || {};
+      const passo = ritmo(s, Date.now());
       return risposta({
+        ritmo: { modo: passo.modo, ogniMinuti: passo.ogni, prossimoControllo: s.ultimoLavoro ? new Date(s.ultimoLavoro + passo.ogni * 60000).toISOString() : null, impostazioni: IMPOSTAZIONI },
         ultimoGiro: s.ultimoGiro || null,
         elencoLetto: s.elenco ? new Date(s.elenco).toISOString() : null,
         bacheche: Object.entries(s.bacheche || {}).map(([indirizzo, b]) => ({ indirizzo, gara: b.id || null, nome: b.nome || null, aggiornato: b.aggiornato || null, pagineDaLeggere: (b.coda || []).length, controllata: b.controllata ? new Date(b.controllata).toISOString() : null })),

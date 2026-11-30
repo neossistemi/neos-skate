@@ -10,7 +10,7 @@ export default async () => {
     scrivi: (chiave, valore) => deposito.setJSON(chiave, valore),
   };
   const rapporto = await aggiorna({ magazzino, scarica, tempoMs: 22000 });
-  console.log(JSON.stringify(rapporto));
+  if (!rapporto.saltato) console.log(JSON.stringify(rapporto));
 };
 
 export const config = { schedule: '* * * * *' };

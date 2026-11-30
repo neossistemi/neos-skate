@@ -36,7 +36,9 @@ const T0 = Date.parse('2026-11-29T20:00:00+01:00');
 async function giro(minuti, titolo) {
   richieste = [];
   const r = await aggiorna({ magazzino, scarica, adesso: T0 + minuti * 60000 });
-  console.log(`\n+${String(minuti).padStart(2)} min · ${titolo}\n   richieste ${richieste.length} · pagine lette ${r.pagineLette} · gare ${JSON.stringify(r.gareAggiornate)}${r.errori.length ? ' · ERRORI ' + r.errori.join('; ') : ''}`);
+  const quando = new Date(T0 + minuti * 60000).toLocaleString('it-IT', { timeZone: 'Europe/Rome', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  if (r.saltato) { console.log(`\n${quando} · ${titolo}\n   salta il giro (${r.modo}, un controllo ogni ${r.ogniMinuti} min) · richieste ${richieste.length}`); return r; }
+  console.log(`\n${quando} · ${titolo}\n   ${r.modo} · richieste ${richieste.length} · pagine lette ${r.pagineLette} · gare ${JSON.stringify(r.gareAggiornate)}${r.errori.length ? ' · ERRORI ' + r.errori.join('; ') : ''}`);
   if (r.errori.length) guasti++;
   return r;
 }
@@ -78,6 +80,27 @@ attesi('rimette in coda tutta la gara cambiata', r.pagineLette === 90);
 await giro(42, 'continua'); r = await giro(43, 'continua');
 r = await giro(120, 'due ore dopo, gare finite');
 attesi('a gare finite legge solo l\'elenco federale (2 richieste)', richieste.length === 2 && r.pagineLette === 0);
+
+// --- il ritmo tra una gara e l'altra ---
+const LUN = 14 * 60;                       // lunedì 30/11 alle 10:00
+r = await giro(LUN, 'lunedì mattina, nessuna gara');
+attesi('in riposo lavora (un controllo ogni 4 ore)', !r.saltato && r.modo === 'riposo' && r.ogniMinuti === 240);
+r = await giro(LUN + 1, 'un minuto dopo');
+attesi('salta il giro senza fare richieste', r.saltato === true && richieste.length === 0);
+r = await giro(LUN + 180, 'tre ore dopo');
+attesi('salta ancora', r.saltato === true && richieste.length === 0);
+r = await giro(LUN + 240, 'quattro ore dopo');
+attesi('lavora di nuovo', !r.saltato);
+const SAB = 6 * 24 * 60 - 5 * 60;          // sabato 5/12 alle 15:00
+r = await giro(SAB, 'sabato pomeriggio senza gare note');
+attesi('nel fine settimana controlla ogni 10 minuti', !r.saltato && r.ogniMinuti === 10);
+r = await giro(SAB + 5, 'cinque minuti dopo'); attesi('salta', r.saltato === true);
+r = await giro(SAB + 10, 'dieci minuti dopo'); attesi('lavora', !r.saltato);
+const IMOLA = 8 * 24 * 60 + 12 * 60;       // martedì 8/12 alle 08:00, gara in calendario
+r = await giro(IMOLA, 'giorno di gara in calendario (Imola, 8 dicembre)');
+attesi('nel giorno di gara controlla ogni minuto', !r.saltato && r.modo === 'giorno di gara' && r.ogniMinuti === 1);
+r = await giro(IMOLA + 1, 'un minuto dopo'); attesi('lavora ancora', !r.saltato);
+r = await giro(IMOLA + 16 * 60, 'a mezzanotte'); attesi('di notte torna in riposo', r.modo === 'riposo');
 
 console.log(guasti ? `\nDa sistemare: ${guasti}` : '\nIl giro di aggiornamento si comporta come previsto.');
 process.exit(guasti ? 1 : 0);
