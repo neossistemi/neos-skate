@@ -25,12 +25,15 @@ function vivo(percorso, durataMs = 20000) {
 async function eventi() {
   const [archivio, live] = await Promise.all([carica('eventi.json').catch(() => []), vivo('eventi')]);
   const tutti = new Map(archivio.map((e) => [e.id, e]));
-  for (const e of Array.isArray(live) ? live : []) tutti.set(e.id, { ...e, vivo: true });
+  for (const e of Array.isArray(live) ? live : []) {
+    if (e.pagineDaLeggere > 0 && tutti.has(e.id)) continue;      // finché la rilettura non è finita vale la copia completa dell'archivio
+    tutti.set(e.id, { ...e, vivo: true });
+  }
   return [...tutti.values()].sort((a, b) => (a.dal < b.dal ? 1 : a.dal > b.dal ? -1 : 0));
 }
 async function evento(id) {
-  const live = await vivo('eventi');
-  if (Array.isArray(live) && live.some((e) => e.id === id)) {
+  const scelto = (await eventi()).find((e) => e.id === id);
+  if (scelto?.vivo) {
     const ev = await vivo('evento/' + id);
     if (ev && !ev.errore) return ev;
   }
@@ -92,7 +95,7 @@ function prestazione(r) {
 const TURNO = { QUALIFICAZIONE: 'Qualifica', SEMIFINALE: 'Semifinale', FINALE: 'Finale', QUARTI: 'Quarti', BATTERIE: 'Batterie' };
 const turno = (t) => TURNO[t?.nome] || (t?.nome ? nomeProprio(t.nome) : 'Gara');
 function stagioneDi(d = new Date()) { const a = d.getMonth() >= 9 ? d.getFullYear() : d.getFullYear() - 1; return `${a}/${String(a + 1).slice(2)}`; }
-const oggi = () => new Date().toISOString().slice(0, 10);
+const oggi = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' });
 const classificati = (g) => (g.classifica || []).filter((r) => r.pos != null).length;
 // la bacheca è "in diretta" se l'ultimo aggiornamento è di meno di mezz'ora fa (ora italiana)
 const inDiretta = (iso) => { if (!iso) return false; const ora = new Date(new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Rome' }).replace(' ', 'T')); return Math.abs(ora - new Date(iso)) < 30 * 60000; };
@@ -141,6 +144,7 @@ async function vistaGare() {
         <div class="alto"><span class="stato"><i></i>${diretta ? 'In diretta' : 'Ultima gara'}</span><span>${diretta ? 'Agg. ' + quando(ultima.aggiornato) : periodo(ultima.dal, ultima.al)}</span></div>
         <strong>${esc(titolo(ultima.nome))}</strong>
         <div class="sotto">${esc(nomeProprio(ultima.luogo))}${diretta ? '' : ' · ultimo aggiornamento ' + quando(ultima.aggiornato)}</div>
+        ${ultima.pagineDaLeggere > 0 ? `<div class="sotto"><span class="nuovo">Lettura in corso</span> mancano ${ultima.pagineDaLeggere} pagine</div>` : ''}
         <div class="numeri"><div><b data-conta="${ultima.gare}">${ultima.gare}</b><span>gare</span></div><div><b data-conta="${ultima.atleti}">${ultima.atleti}</b><span>atleti</span></div><div><b data-conta="${ultima.societa}">${ultima.societa}</b><span>società</span></div></div>
         <span class="apri">Apri la gara ${freccia}</span>`) : '<p class="vuoto">Nessuna gara in archivio.</p>'}
       ${ultima ? etichetta('I vincitori', 'scorri') + `<div class="palco" id="palco" data-gara="${esc(ultima.id)}" tabindex="0" aria-label="Vincitori di ${esc(titolo(ultima.nome))}"><div class="podio fantasma"></div><div class="podio fantasma"></div></div>` : ''}
@@ -149,6 +153,7 @@ async function vistaGare() {
         <div class="voce"><span class="giorno">${periodo(c.dal, c.al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(c.nome))}</div><div class="info">${esc(nomeProprio(c.luogo))}${c.nota ? ' · ' + esc(c.nota) : ''}</div></div></div>`).join('')}</div>` : ''}
       ${altre.length ? etichetta('Risultati recenti') + `<div class="lista">${altre.slice(0, 5).map((e) => link(`e/${e.id}`, 'voce', `
         <span class="giorno passato">${periodo(e.dal, e.al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(e.nome))}</div><div class="info">${esc(nomeProprio(e.luogo))} · ${e.gare} gare · ${e.atleti} atleti</div></div>${freccia}`)).join('')}</div>` : ''}
+      <p class="piccolo" id="controllo"></p>
     </div>`;
 }
 
@@ -242,7 +247,21 @@ async function riempiPalco(palco) {
   }, 3200);
 }
 
+// Quando sono state guardate le bacheche federali l'ultima volta, e quando sarà la prossima.
+async function riempiControllo() {
+  const el = document.getElementById('controllo');
+  if (!el) return;
+  const s = await vivo('stato', 60000);
+  if (!el.isConnected || !s?.ultimoGiro?.quando) return;
+  const ora = (iso) => new Date(iso).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' });
+  const giorno = (iso) => { const g = new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Rome' }); return g === oggi() ? 'oggi' : 'il ' + gm(g); };
+  const ogni = s.ritmo?.ogniMinuti;
+  const passo = !ogni ? '' : ogni <= 1 ? ' · controllo ogni minuto' : s.ritmo.prossimoControllo ? ` · prossimo alle ${ora(s.ritmo.prossimoControllo)}` : '';
+  el.textContent = `Bacheche federali controllate ${giorno(s.ultimoGiro.quando)} alle ${ora(s.ultimoGiro.quando)}${passo}`;
+}
+
 function animaPagina() {
+  riempiControllo();
   const tela = document.getElementById('pista');
   if (tela) avviaPista(tela);
   const palco = document.getElementById('palco');
@@ -273,8 +292,9 @@ async function esitiCerca(q) {
 }
 
 async function vistaEvento(id) {
-  const ev = await evento(id);
+  const [ev, elenco] = await Promise.all([evento(id), eventi().catch(() => [])]);
   const e = ev.evento;
+  const mancano = elenco.find((x) => x.id === id)?.pagineDaLeggere || 0;
   const cats = [...new Set(ev.gare.map((g) => g.categoria))];
   const scelta = filtri.get(id) || '';
   const gruppi = new Map();
@@ -309,6 +329,7 @@ async function vistaEvento(id) {
       <h1>${esc(titolo(e.nome))}</h1>
       <div class="sotto">${esc(nomeProprio(e.luogo))} · ${periodo(e.dal, e.al)}${e.organizzatore ? ' · ' + esc(e.organizzatore) : ''}</div>
     </header>
+    ${mancano ? `<div class="avviso"><span class="nuovo">Lettura in corso</span><div>Mancano ancora ${mancano} pagine: tra un paio di minuti la gara sarà completa.</div></div>` : ''}
     <div class="filtri" role="group" aria-label="Categoria">
       <button type="button" data-filtro="" aria-pressed="${!scelta}">Tutte</button>
       ${cats.map((c) => `<button type="button" data-filtro="${esc(c)}" aria-pressed="${scelta === c}">${esc(nomeProprio(c))}</button>`).join('')}
@@ -317,6 +338,7 @@ async function vistaEvento(id) {
     ${[...gruppi].map(([nome, gare]) => etichetta(nome, `${gare.length} gare`) + `<div class="lista">${gare.map((g) => link(`e/${id}/g/${g.numero}`, 'voce', `
       <div class="corpo"><div class="nome">${esc(g.specialita)}</div><div class="info">${esc(stato(g))}</div></div>${freccia}`)).join('')}</div>`).join('')}
     ${soc.length && !scelta ? etichetta('Classifica società', `${soc.length} società`) + `<div class="lista">${soc.slice(0, 5).map((s) => link(`s/${s.codiceSocieta}`, 'voce', `<span class="num${s.pos === 1 ? ' primo' : ''}">${s.pos}</span><div class="corpo"><div class="nome">${esc(s.societa)}</div></div><div class="lato"><b>${s.punti}</b></div>`)).join('')}</div>${link(`e/${id}/societa`, 'indietro', 'Tutta la classifica')}` : ''}
+    <p class="piccolo" id="controllo"></p>
     ${ev.programma?.length && !scelta ? `<details><summary>Programma della giornata</summary><div class="programma">${ev.programma.map((p) => `<div>${p.n ? `<span>${p.n}</span>` : ''}${esc(p.testo)}</div>`).join('')}</div></details>` : ''}`;
 }
 
@@ -470,7 +492,7 @@ async function disegna(inAlto = false, silenzioso = false) {
     else html = await vistaGare();
     if (mio !== giro) return;
     app.innerHTML = html;
-    try { if (!silenzioso) animaPagina(); else { const palco = document.getElementById('palco'); if (palco) riempiPalco(palco); const tela = document.getElementById('pista'); if (tela) avviaPista(tela); } } catch { /* le animazioni non devono mai fermare la pagina */ }
+    try { if (!silenzioso) animaPagina(); else { riempiControllo(); const palco = document.getElementById('palco'); if (palco) riempiPalco(palco); const tela = document.getElementById('pista'); if (tela) avviaPista(tela); } } catch { /* le animazioni non devono mai fermare la pagina */ }
   } catch (e) {
     if (mio !== giro) return;
     app.innerHTML = `<header class="testata">${indietro('', 'Gare')}</header><p class="vuoto">Non riesco a caricare questi dati. Controlla la connessione e riprova.</p><p class="piccolo">${esc(e.message)}</p>`;
@@ -515,7 +537,7 @@ setInterval(async () => {
   if (p[0] && p[0] !== 'e') return;
   const ev = await eventi().catch(() => []);
   const interessa = p[0] === 'e' ? ev.find((e) => e.id === p[1]) : ev[0];
-  if (interessa && interessa.vivo && inDiretta(interessa.aggiornato)) disegna(false, true);
+  if (interessa && interessa.vivo && (inDiretta(interessa.aggiornato) || interessa.pagineDaLeggere > 0)) disegna(false, true);
 }, 30000);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

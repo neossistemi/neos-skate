@@ -9,7 +9,8 @@ const risposta = (dato, stato = 200, secondi = 15) => new Response(JSON.stringif
 });
 
 export default async (req) => {
-  const percorso = new URL(req.url).pathname.replace(/^\/api\/?/, '').replace(/\/$/, '');
+  const indirizzo = new URL(req.url);
+  const percorso = indirizzo.pathname.replace(/^\/api\/?/, '').replace(/\/$/, '');
   const deposito = getStore({ name: 'neos-skate', consistency: 'strong' });
   const leggi = (chiave) => deposito.get(chiave, { type: 'json' });
   try {
@@ -23,7 +24,13 @@ export default async (req) => {
     }
     if ((m = percorso.match(/^grezzo\/([a-z0-9-]+)$/))) {       // pagine originali, per metterle in archivio
       const g = await leggi(`grezzo/${m[1]}`);
-      return g ? risposta(g, 200, 300) : risposta({ errore: 'gara non trovata' }, 404);
+      if (!g) return risposta({ errore: 'gara non trovata' }, 404);
+      // a pezzi, perché una gara grande supera la dimensione massima di una risposta
+      const file = Object.keys(g.pagine || {}).sort();
+      const da = Math.max(0, Number(indirizzo.searchParams.get('da')) || 0);
+      const n = Math.min(120, Math.max(1, Number(indirizzo.searchParams.get('n')) || 80));
+      const pagine = Object.fromEntries(file.slice(da, da + n).map((f) => [f, g.pagine[f]]));
+      return risposta({ indirizzo: g.indirizzo, indice: da === 0 ? g.indice : undefined, file, pagine }, 200, 60);
     }
     if (percorso === 'stato') {
       const s = (await leggi('stato')) || {};

@@ -1,0 +1,30 @@
+# Ogni notte copia nel repository le pagine originali delle gare lette in diretta.
+# Il messaggio del commit contiene [skip netlify], così il salvataggio non fa ripubblicare il sito.
+name: Salva le gare in archivio
+
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  archivio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Scarica le gare nuove
+        run: node scripts/salva-archivio.mjs https://neos-skate.netlify.app
+      - name: Salva nel repository
+        run: |
+          git add archivio
+          if git diff --cached --quiet; then echo "Niente di nuovo"; exit 0; fi
+          git config user.name "neos-skate-archivio"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Archivio: gare salvate dalla bacheca [skip netlify]"
+          git push

@@ -20,6 +20,8 @@ Il sito e il repository attuali non sono stati toccati.
 | `netlify/functions/aggiorna.mjs` | Funzione programmata: fa un giro di aggiornamento ogni minuto e salva su Netlify Blobs. |
 | `netlify/functions/api.mjs` | Dà all'app i dati salvati: `/api/eventi`, `/api/evento/<id>`, `/api/atleti`, `/api/stato`, `/api/grezzo/<id>`. |
 | `scripts/prova-aggiornamento.mjs` | Simula una gara in corso con una finta federazione e controlla il giro di aggiornamento. |
+| `scripts/salva-archivio.mjs` | Copia in `archivio/` le pagine originali delle gare lette in diretta. |
+| `.github/workflows/archivio.yml` | Lancia il salvataggio ogni notte su GitHub, senza far ripubblicare il sito. |
 
 ## Come provarlo
 
@@ -68,6 +70,6 @@ I giorni di gara vengono dal calendario federale, che l'app rilegge una volta al
 1. A ogni controllo (al massimo ogni 2 minuti durante le gare) legge la sezione "Bacheche virtuali" della pagina federale dei risultati.
 2. Per ogni bacheca nuova o cambiata legge l'indice, poi le pagine mancanti e quelle con la stella, a lotti di 90 per giro.
 3. Ogni mezz'ora, se la gara è cambiata, rilegge tutto: le correzioni non sempre hanno la stella.
-4. A gare finite fa solo il controllo dell'elenco. Le pagine originali restano salvate e si scaricano da `/api/grezzo/<id>` per metterle in `archivio/`.
+4. A gare finite fa solo il controllo dell'elenco. Ogni notte GitHub copia le pagine originali delle gare nuove in `archivio/`, così restano anche fuori da Netlify.
 
 L'app unisce l'archivio del progetto (`sito/dati`) con i dati salvati in diretta: se una gara è in tutti e due, vince quella in diretta.
