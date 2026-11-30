@@ -153,3 +153,6 @@ details .programma span { color: var(--tenue); display: inline-block; width: 28p
 @media (prefers-reduced-motion: reduce) { .marca::before, .vetrina.diretta .stato i, .podio.fantasma { animation: none; } }
 #sezioni { display: flex; flex-direction: column; gap: 14px; }
 #sezioni[hidden] { display: none; }
+
+.piede { padding: 4px 16px 14px; font-size: 12px; line-height: 1.5; color: var(--tenue); text-align: center; }
+.piede a { text-decoration: underline; text-underline-offset: 2px; }
