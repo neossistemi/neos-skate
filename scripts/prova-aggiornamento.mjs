@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { aggiorna } from '../lib/aggiornamento.js';
-import { ELENCO } from '../lib/federazione.js';
+import { ELENCO, CALENDARIO_FISR } from '../lib/federazione.js';
 
 const radice = process.argv[2] || 'archivio';
 const cartelle = Object.fromEntries(readdirSync(radice, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => [d.name.split('_').pop(), join(radice, d.name)]));
@@ -13,9 +13,14 @@ const base = (seg) => `https://attivita.rollergames.it/corsa/bacheca_virtuale/se
 const inElenco = { 2027: [], 2026: [] };            // bacheche elencate per stagione
 const ritocchi = {};                                // pagine modificate durante la prova
 let richieste = [];
+let garaNuova = false;                              // una gara aggiunta più tardi al calendario federale
 const leggiFile = (seg, f) => ritocchi[`${seg}/${f}`] ?? readFileSync(f === 'index.php' ? join(cartelle[seg], 'index.html') : join(cartelle[seg], 'pagine', f), 'utf8');
 async function scarica(url, { corpo } = {}) {
   richieste.push(url + (corpo ? ' ' + corpo : ''));
+  if (url === CALENDARIO_FISR) {
+    const riga = (d, n, l) => `<tr> <td align="center">${d}</td> <td>${n}</td> <td>${l}</td> <td>ORG</td> <td></td> </tr>`;
+    return `<div class="title"> Calendario 2026/27</div> <div id="t_mese_2612"><table><tr class="table_header"> <td>Data</td> <td>Evento</td> <td>localita'</td> </tr>${riga('08/12', '49° GRAN PREMIO INDOOR CITT\u00c3\u00a0 DI IMOLA', 'IMOLA')}${garaNuova ? riga('12-13/12', 'TROFEO DI PROVA<br><i>Attivita\' non ancora autorizzata</i>', 'Fabriano (AN)') : ''}</table></div>`;
+  }
   if (url === ELENCO) {
     const anno = Number(corpo.split('=')[1]);
     const voci = (inElenco[anno] || []).map((seg) => { const t = leggiFile(seg, 'index.php').match(/<h3><center>([\s\S]*?)<\/center>/)[1]; return `<br><b> ${t} <a href="https://attivita.rollergames.it/media/../corsa/bacheca_virtuale/segretari/${seg}/index.php"><img src="files/fr_dx_blue.gif"></a></b><br>`; });
@@ -55,6 +60,8 @@ attesi('i dati sono identici a quelli costruiti dall\'archivio', JSON.stringify(
 
 r = await giro(3, 'gara ancora "calda", nessuna novità');
 attesi('guarda solo l\'indice, nessuna pagina', richieste.length === 1 && r.pagineLette === 0);
+const cal = await magazzino.leggi('dati/calendario');
+attesi('ha letto il calendario federale e riparato le lettere accentate', cal?.length === 1 && cal[0].dal === '2026-12-08' && cal[0].nome.includes('CITTà'));
 
 // una stampa nuova: cambia l'ora nell'indice, stella sulla pagina, risultato corretto
 const indice = leggiFile('408378', 'index.php');
@@ -93,14 +100,18 @@ r = await giro(LUN + 240, 'quattro ore dopo');
 attesi('lavora di nuovo', !r.saltato);
 const SAB = 6 * 24 * 60 - 5 * 60;          // sabato 5/12 alle 15:00
 r = await giro(SAB, 'sabato pomeriggio senza gare note');
-attesi('nel fine settimana controlla ogni 10 minuti', !r.saltato && r.ogniMinuti === 10);
-r = await giro(SAB + 5, 'cinque minuti dopo'); attesi('salta', r.saltato === true);
-r = await giro(SAB + 10, 'dieci minuti dopo'); attesi('lavora', !r.saltato);
+attesi('anche nel fine settimana senza gare controlla ogni 4 ore', !r.saltato && r.modo === 'riposo' && r.ogniMinuti === 240);
+r = await giro(SAB + 10, 'dieci minuti dopo'); attesi('salta', r.saltato === true);
+garaNuova = true;
+r = await giro(SAB + 24 * 60, 'domenica: la federazione ha aggiunto una gara per il 12-13 dicembre');
+attesi('rilegge il calendario una volta al giorno e trova la gara nuova', r.calendario === 2);
 const IMOLA = 8 * 24 * 60 + 12 * 60;       // martedì 8/12 alle 08:00, gara in calendario
 r = await giro(IMOLA, 'giorno di gara in calendario (Imola, 8 dicembre)');
 attesi('nel giorno di gara controlla ogni minuto', !r.saltato && r.modo === 'giorno di gara' && r.ogniMinuti === 1);
 r = await giro(IMOLA + 1, 'un minuto dopo'); attesi('lavora ancora', !r.saltato);
 r = await giro(IMOLA + 16 * 60, 'a mezzanotte'); attesi('di notte torna in riposo', r.modo === 'riposo');
+r = await giro(IMOLA + 4 * 24 * 60 + 60, 'sabato 12 dicembre alle 9: la gara aggiunta dopo');
+attesi('la gara scoperta dal calendario fa partire il controllo al minuto', r.modo === 'giorno di gara' && r.ogniMinuti === 1);
 
 console.log(guasti ? `\nDa sistemare: ${guasti}` : '\nIl giro di aggiornamento si comporta come previsto.');
 process.exit(guasti ? 1 : 0);

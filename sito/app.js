@@ -36,6 +36,10 @@ async function evento(id) {
   }
   return carica(`evento-${id}.json`);
 }
+async function calendario() {
+  const live = await vivo('calendario', 600000);
+  return Array.isArray(live) && live.length ? live : carica('calendario.json').catch(() => []);
+}
 async function atleti() {
   const [archivio, live] = await Promise.all([carica('atleti.json').catch(() => []), vivo('atleti', 60000)]);
   const tutti = new Map();
@@ -53,10 +57,13 @@ const PICCOLE = new Set(['di', 'del', 'della', 'dei', 'delle', 'e', 'per', 'in',
 function nomeProprio(s) {
   return String(s ?? '').toLowerCase()
     .replace(/(^|[\s'’\-.(+\/])(\p{L})/gu, (m, a, b) => a + b.toUpperCase())
-    .replace(/\b(Citt|Societ)a'/g, '$1à');
+    .replace(/\b(Citt|Societ)a'/g, '$1à')
+    .replace(/\(([a-z]{2})\)/gi, (m, p) => ` (${p.toUpperCase()})`).replace(/\s+/g, ' ')   // province: (BS)
+    .replace(/\b(\d+)['*^](?=\s)/g, '$1°');
 }
 function titolo(s) {
-  return nomeProprio(s).split(' ').map((p, i) => (i && PICCOLE.has(p.toLowerCase()) ? p.toLowerCase() : p)).join(' ').replace(/^(\d+)[\^°]?\s/, '$1° ');
+  return nomeProprio(s).split(' ').map((p, i) => (i && PICCOLE.has(p.toLowerCase()) ? p.toLowerCase() : /^[ivx]{2,5}$/i.test(p) ? p.toUpperCase() : p)).join(' ')   // numeri romani nei titoli: XIV, VII
+    .replace(/^(\d+)[\^°]?\s/, '$1° ');
 }
 const categoria = (c, s) => `${nomeProprio(c)}${s ? ' ' + s : ''}`;
 const ordinale = (pos, sesso) => (pos == null ? '–' : `${pos}${sesso === 'F' ? 'ª' : '°'}`);
@@ -112,7 +119,7 @@ let cercato = '';
 const filtri = new Map();
 
 async function vistaGare() {
-  const [ev, cal] = await Promise.all([eventi(), carica('calendario.json').catch(() => [])]);
+  const [ev, cal] = await Promise.all([eventi(), calendario()]);
   const prossime = cal.filter((c) => c.al >= oggi());
   const [ultima, ...altre] = ev;
   const diretta = ultima && inDiretta(ultima.aggiornato);
@@ -137,9 +144,9 @@ async function vistaGare() {
         <div class="numeri"><div><b data-conta="${ultima.gare}">${ultima.gare}</b><span>gare</span></div><div><b data-conta="${ultima.atleti}">${ultima.atleti}</b><span>atleti</span></div><div><b data-conta="${ultima.societa}">${ultima.societa}</b><span>società</span></div></div>
         <span class="apri">Apri la gara ${freccia}</span>`) : '<p class="vuoto">Nessuna gara in archivio.</p>'}
       ${ultima ? etichetta('I vincitori', 'scorri') + `<div class="palco" id="palco" data-gara="${esc(ultima.id)}" tabindex="0" aria-label="Vincitori di ${esc(titolo(ultima.nome))}"><div class="podio fantasma"></div><div class="podio fantasma"></div></div>` : ''}
-      ${prossima ? etichetta('Prossima gara', `${prossime.length} in calendario`) + `<div class="conto"><div class="giorni"><b data-conta="${giorni}">${giorni}</b><span>${giorni === 1 ? 'giorno' : 'giorni'}</span></div><div class="corpo"><div class="nome">${esc(prossima.nome)}</div><div class="info">${esc(prossima.luogo)} · ${periodo(prossima.dal, prossima.al)}${prossima.nota ? ' · ' + esc(prossima.nota) : ''}</div></div></div>` : ''}
+      ${prossima ? etichetta('Prossima gara', `${prossime.length} in calendario`) + `<div class="conto"><div class="giorni"><b data-conta="${giorni}">${giorni}</b><span>${giorni === 1 ? 'giorno' : 'giorni'}</span></div><div class="corpo"><div class="nome">${esc(titolo(prossima.nome))}</div><div class="info">${esc(nomeProprio(prossima.luogo))} · ${periodo(prossima.dal, prossima.al)}${prossima.nota ? ' · ' + esc(prossima.nota) : ''}</div></div></div>` : ''}
       ${prossime.length > 1 ? `<div class="lista">${prossime.slice(1, 4).map((c) => `
-        <div class="voce"><span class="giorno">${periodo(c.dal, c.al, false)}</span><div class="corpo"><div class="nome">${esc(c.nome)}</div><div class="info">${esc(c.luogo)}${c.nota ? ' · ' + esc(c.nota) : ''}</div></div></div>`).join('')}</div>` : ''}
+        <div class="voce"><span class="giorno">${periodo(c.dal, c.al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(c.nome))}</div><div class="info">${esc(nomeProprio(c.luogo))}${c.nota ? ' · ' + esc(c.nota) : ''}</div></div></div>`).join('')}</div>` : ''}
       ${altre.length ? etichetta('Risultati recenti') + `<div class="lista">${altre.slice(0, 5).map((e) => link(`e/${e.id}`, 'voce', `
         <span class="giorno passato">${periodo(e.dal, e.al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(e.nome))}</div><div class="info">${esc(nomeProprio(e.luogo))} · ${e.gare} gare · ${e.atleti} atleti</div></div>${freccia}`)).join('')}</div>` : ''}
     </div>`;

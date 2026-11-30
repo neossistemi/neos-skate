@@ -58,10 +58,10 @@ I tempi si cambiano in `lib/impostazioni.js`. La funzione Netlify parte ogni min
 |---|---|
 | Gara in corso (bacheca cambiata da meno di 45 minuti) | ogni minuto |
 | Giorno di gara in calendario, dalle 7 alle 23 | ogni minuto |
-| Sabato e domenica senza gare note, dalle 7 alle 23 | ogni 10 minuti |
-| Tutti gli altri momenti | ogni 4 ore |
+| Giorni senza gare | ogni 4 ore |
 
-I giorni di gara vengono da `lib/calendario.js` e dalle date delle bacheche già viste.
+I giorni di gara vengono dal calendario federale, che l'app rilegge una volta al giorno, e dalle date delle bacheche già viste.
+`lib/calendario.js` è solo la copia di riserva, usata finché il calendario non è stato letto.
 
 ## Come si aggiorna da sola
 
