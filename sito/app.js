@@ -4,9 +4,16 @@ const app = document.getElementById('app');
 
 // ---------- dati ----------
 const memoria = new Map();
+let daCopia = false;       // vero quando la rete non risponde e il telefono mostra gli ultimi dati salvati
+async function prendi(url) {
+  const r = await fetch(url);
+  if (r.headers?.get('x-neos-copia')) daCopia = true; else if (r.ok) daCopia = false;
+  return r;
+}
+// Archivio del progetto: non cambia finché l'app non viene ripubblicata.
 function carica(file) {
   if (!memoria.has(file)) {
-    memoria.set(file, fetch(DATI + file).then((r) => {
+    memoria.set(file, prendi(DATI + file).then((r) => {
       if (!r.ok) throw new Error(`${file}: risposta ${r.status}`);
       return r.json();
     }).catch((e) => { memoria.delete(file); throw e; }));
@@ -15,10 +22,10 @@ function carica(file) {
 }
 // Dati vivi: quelli che la funzione di aggiornamento salva durante le gare. Se non ci sono (anteprima, rete assente) resta l'archivio.
 const vivi = new Map();
-function vivo(percorso, durataMs = 20000) {
+function vivo(percorso, durataMs = 15000) {
   const c = vivi.get(percorso);
   if (c && Date.now() - c.t < durataMs) return c.p;
-  const p = fetch('api/' + percorso).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const p = prendi('api/' + percorso).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   vivi.set(percorso, { t: Date.now(), p });
   return p;
 }
@@ -26,11 +33,13 @@ async function eventi() {
   const [archivio, live] = await Promise.all([carica('eventi.json').catch(() => []), vivo('eventi')]);
   const tutti = new Map(archivio.map((e) => [e.id, e]));
   for (const e of Array.isArray(live) ? live : []) {
+    if (e.formato !== 2) continue;                                // dati salvati in una forma vecchia: si aspetta che vengano rifatti
     if (e.pagineDaLeggere > 0 && tutti.has(e.id)) continue;      // finché la rilettura non è finita vale la copia completa dell'archivio
     tutti.set(e.id, { ...e, vivo: true });
   }
   return [...tutti.values()].sort((a, b) => (a.dal < b.dal ? 1 : a.dal > b.dal ? -1 : 0));
 }
+// Indice leggero di una gara: specialità, vincitori, classifica società.
 async function evento(id) {
   const scelto = (await eventi()).find((e) => e.id === id);
   if (scelto?.vivo) {
@@ -39,19 +48,34 @@ async function evento(id) {
   }
   return carica(`evento-${id}.json`);
 }
+// Una specialità con batterie, turni e classifica. Si riscarica solo se l'indice dice che è cambiata.
+const gareVive = new Map();
+async function gara(id, chiave) {
+  const scelto = (await eventi()).find((e) => e.id === id);
+  if (scelto?.vivo) {
+    const v = (await evento(id)).gare?.find((g) => String(g.chiave) === String(chiave))?.v;
+    const nota = gareVive.get(`${id}/${chiave}`);
+    if (nota && nota.v === v) return nota.dati;
+    const dati = await prendi(`api/gara/${id}/${chiave}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (dati && !dati.errore) { gareVive.set(`${id}/${chiave}`, { v, dati }); return dati; }
+    if (nota) return nota.dati;
+  }
+  return carica(`gara-${id}-${chiave}.json`);
+}
 async function calendario() {
   const live = await vivo('calendario', 600000);
   return Array.isArray(live) && live.length ? live : carica('calendario.json').catch(() => []);
 }
 async function atleti() {
-  const [archivio, live] = await Promise.all([carica('atleti.json').catch(() => []), vivo('atleti', 60000)]);
+  const [archivio, live] = await Promise.all([carica('atleti.json').catch(() => []), vivo('atleti', 120000)]);
   const tutti = new Map();
   for (const r of [...archivio, ...(Array.isArray(live) ? live : [])]) {
+    const gare = r[6] && !Array.isArray(r[6]) ? r[6] : {};
     const v = tutti.get(r[0]);
-    if (v) v.eventi = [...new Set([...v.eventi, ...r[6]])];
-    else tutti.set(r[0], { k: r[0], nome: r[1], societa: r[2], codice: r[3], provincia: r[4], categorie: r[5], eventi: [...r[6]] });
+    if (v) Object.assign(v.gare, gare);
+    else tutti.set(r[0], { k: r[0], nome: r[1], societa: r[2], codice: r[3], provincia: r[4], categorie: r[5], gare: { ...gare } });
   }
-  return [...tutti.values()];
+  return [...tutti.values()].filter((a) => Object.keys(a.gare).length).map((a) => ({ ...a, eventi: Object.keys(a.gare) }));
 }
 
 // ---------- testo ----------
@@ -148,9 +172,9 @@ async function vistaGare() {
         <div class="numeri"><div><b data-conta="${ultima.gare}">${ultima.gare}</b><span>gare</span></div><div><b data-conta="${ultima.atleti}">${ultima.atleti}</b><span>atleti</span></div><div><b data-conta="${ultima.societa}">${ultima.societa}</b><span>società</span></div></div>
         <span class="apri">Apri la gara ${freccia}</span>`) : '<p class="vuoto">Nessuna gara in archivio.</p>'}
       ${ultima ? etichetta('I vincitori', 'scorri') + `<div class="palco" id="palco" data-gara="${esc(ultima.id)}" tabindex="0" aria-label="Vincitori di ${esc(titolo(ultima.nome))}"><div class="podio fantasma"></div><div class="podio fantasma"></div></div>` : ''}
-      ${prossima ? etichetta('Prossima gara', `${prossime.length} in calendario`) + `<div class="conto"><div class="giorni"><b data-conta="${giorni}">${giorni}</b><span>${giorni === 1 ? 'giorno' : 'giorni'}</span></div><div class="corpo"><div class="nome">${esc(titolo(prossima.nome))}</div><div class="info">${esc(prossima.luogo ? nomeProprio(prossima.luogo) : 'luogo da definire')} · ${periodo(prossima.dal, prossima.al)}${prossima.nota ? ' · ' + esc(prossima.nota) : ''}</div></div></div>` : ''}
+      ${prossima ? `<div class="etichetta">Prossima gara${link('calendario', 'verde', `vedi tutte e ${prossime.length}`)}</div>` + `<div class="conto"><div class="giorni"><b data-conta="${giorni}">${giorni}</b><span>${giorni === 1 ? 'giorno' : 'giorni'}</span></div><div class="corpo"><div class="nome">${esc(titolo(prossima.nome))}</div><div class="info">${esc(prossima.luogo ? nomeProprio(prossima.luogo) : 'luogo da definire')} · ${periodo(prossima.dal, prossima.al)}${prossima.nota ? ' · ' + esc(prossima.nota) : ''}</div></div></div>` : ''}
       ${prossime.length > 1 ? `<div class="lista">${prossime.slice(1, 4).map((c) => `
-        <div class="voce"><span class="giorno">${periodo(c.dal, c.al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(c.nome))}</div><div class="info">${esc(c.luogo ? nomeProprio(c.luogo) : 'luogo da definire')}${c.nota ? ' · ' + esc(c.nota) : ''}</div></div></div>`).join('')}</div>` : ''}
+        <div class="voce"><span class="giorno">${periodo(c.dal, c.al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(c.nome))}</div><div class="info">${esc(c.luogo ? nomeProprio(c.luogo) : 'luogo da definire')}${c.nota ? ' · ' + esc(c.nota) : ''}</div></div></div>`).join('')}</div>${link('calendario', 'indietro', `Tutto il calendario · ${prossime.length} gare`)}` : ''}
       ${altre.length ? etichetta('Risultati recenti') + `<div class="lista">${altre.slice(0, 5).map((e) => link(`e/${e.id}`, 'voce', `
         <span class="giorno passato">${periodo(e.dal, e.al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(e.nome))}</div><div class="info">${esc(nomeProprio(e.luogo))} · ${e.gare} gare · ${e.atleti} atleti</div></div>${freccia}`)).join('')}</div>` : ''}
       <p class="piccolo" id="controllo"></p>
@@ -228,9 +252,9 @@ async function riempiPalco(palco) {
   const id = palco.dataset.gara;
   const ev = await evento(id).catch(() => null);
   if (!palco.isConnected) return;
-  const primi = (ev?.gare || []).map((g) => ({ g, p: (g.classifica || []).find((r) => r.pos === 1) })).filter((x) => x.p);
+  const primi = (ev?.gare || []).map((g) => ({ g, p: g.primo })).filter((x) => x.p);
   if (!primi.length) { palco.previousElementSibling?.remove(); palco.remove(); return; }
-  palco.innerHTML = primi.map(({ g, p }) => link(`e/${id}/g/${g.numero}/c`, 'podio', `
+  palco.innerHTML = primi.map(({ g, p }) => link(`e/${id}/g/${g.chiave}/c`, 'podio', `
     <div class="alto"><span class="segno">${esc(categoria(g.categoria, g.sesso))}</span><span>${esc(g.specialita)}</span></div>
     <strong>${esc(p.atleta ? nomeProprio(p.atleta) : p.societa)}</strong>
     <div class="basso"><span>${esc(p.atleta ? p.societa : '')}</span><b>${esc(p.ms != null ? tempo(p.ms) : p.valore != null ? p.valore + ' pt' : '')}</b></div>`)).join('');
@@ -307,17 +331,18 @@ async function vistaEvento(id) {
   const recenti = (ev.recenti || []).map((f) => {
     if (/^cl_societa/.test(f)) return { nome: 'Classifica per società', info: '', rotta: `e/${id}/societa` };
     for (const g of ev.gare) {
-      if (g.fileClassifica === f) return { nome: `${categoria(g.categoria, g.sesso)} · ${g.specialita}`, info: 'Classifica finale', rotta: `e/${id}/g/${g.numero}/c` };
+      if (g.fileClassifica === f) return { nome: `${categoria(g.categoria, g.sesso)} · ${g.specialita}`, info: 'Classifica finale', rotta: `e/${id}/g/${g.chiave}/c` };
       for (const t of g.turni) {
-        if (t.fileRisultati === f) return { nome: `${categoria(g.categoria, g.sesso)} · ${g.specialita}`, info: `${turno(t)}, risultati`, rotta: `e/${id}/g/${g.numero}/t${t.n}` };
-        if (t.filePartenza === f) return { nome: `${categoria(g.categoria, g.sesso)} · ${g.specialita}`, info: `${turno(t)}, ordine di partenza`, rotta: `e/${id}/g/${g.numero}/p${t.n}` };
+        if (t.fileRisultati === f) return { nome: `${categoria(g.categoria, g.sesso)} · ${g.specialita}`, info: `${turno(t)}, risultati`, rotta: `e/${id}/g/${g.chiave}/t${t.n}` };
+        if (t.filePartenza === f) return { nome: `${categoria(g.categoria, g.sesso)} · ${g.specialita}`, info: `${turno(t)}, ordine di partenza`, rotta: `e/${id}/g/${g.chiave}/p${t.n}` };
       }
     }
     return null;
   }).filter(Boolean);
-  const vincitore = (g) => { const p = (g.classifica || []).find((r) => r.pos === 1); return p ? `${ordinale(1, g.sesso)} ${nomeProprio(p.atleta || p.societa)}` : ''; };
+  const vincitore = (g) => (g.primo ? `${ordinale(1, g.sesso)} ${g.primo.atleta ? nomeProprio(g.primo.atleta) : g.primo.societa}` : '');
   const stato = (g) => {
-    if (g.classifica?.length) return vincitore(g);
+    if (g.primo) return vincitore(g);
+    if (g.classificati) return 'Classifica finale';
     const fatto = [...g.turni].reverse().find((t) => t.risultati);
     if (fatto) return `${turno(fatto)}: risultati`;
     return g.turni.some((t) => t.partenza) ? 'Ordine di partenza' : 'In programma';
@@ -335,7 +360,7 @@ async function vistaEvento(id) {
       ${cats.map((c) => `<button type="button" data-filtro="${esc(c)}" aria-pressed="${scelta === c}">${esc(nomeProprio(c))}</button>`).join('')}
     </div>
     ${recenti.length && !scelta ? etichetta('Ultime stampe', inDiretta(ev.aggiornato) ? 'ultimi 5 minuti' : 'alla chiusura della gara') + `<div class="lista">${recenti.map((r) => link(r.rotta, 'voce', `<div class="corpo"><div class="nome">${esc(r.nome)}</div>${r.info ? `<div class="info">${esc(r.info)}</div>` : ''}</div>${inDiretta(ev.aggiornato) ? '<span class="nuovo">Nuovo</span>' : freccia}`)).join('')}</div>` : ''}
-    ${[...gruppi].map(([nome, gare]) => etichetta(nome, `${gare.length} gare`) + `<div class="lista">${gare.map((g) => link(`e/${id}/g/${g.numero}`, 'voce', `
+    ${[...gruppi].map(([nome, gare]) => etichetta(nome, `${gare.length} gare`) + `<div class="lista">${gare.map((g) => link(`e/${id}/g/${g.chiave}`, 'voce', `
       <div class="corpo"><div class="nome">${esc(g.specialita)}</div><div class="info">${esc(stato(g))}</div></div>${freccia}`)).join('')}</div>`).join('')}
     ${soc.length && !scelta ? etichetta('Classifica società', `${soc.length} società`) + `<div class="lista">${soc.slice(0, 5).map((s) => link(`s/${s.codiceSocieta}`, 'voce', `<span class="num${s.pos === 1 ? ' primo' : ''}">${s.pos}</span><div class="corpo"><div class="nome">${esc(s.societa)}</div></div><div class="lato"><b>${s.punti}</b></div>`)).join('')}</div>${link(`e/${id}/societa`, 'indietro', 'Tutta la classifica')}` : ''}
     <p class="piccolo" id="controllo"></p>
@@ -357,13 +382,12 @@ function rigaAtleta(r, sinistra, lato, extra = '') {
   return r.k ? link(`a/${r.k}`, 'voce', dentro) : `<div class="voce">${dentro}</div>`;
 }
 
-async function vistaGara(id, numero, vista) {
-  const ev = await evento(id);
-  const g = ev.gare.find((x) => String(x.numero) === String(numero));
+async function vistaGara(id, chiave, vista) {
+  const [ev, g] = await Promise.all([evento(id), gara(id, chiave).catch(() => null)]);
   if (!g) return `<header class="testata">${indietro(`e/${id}`, 'Gara')}</header><p class="vuoto">Gara non trovata.</p>`;
   const ultimo = [...g.turni].reverse().find((t) => t.risultati);
   if (!vista) vista = g.classifica?.length ? 'c' : ultimo ? `t${ultimo.n}` : g.turni[0] ? `p${g.turni[0].n}` : 'c';
-  const base = `e/${id}/g/${g.numero}`;
+  const base = `e/${id}/g/${g.chiave}`;
   const schede = [
     ...g.turni.map((t) => ({ v: t.risultati ? `t${t.n}` : `p${t.n}`, nome: turno(t), n: t.n })),
     ...(g.classifica?.length ? [{ v: 'c', nome: 'Classifica' }] : []),
@@ -397,8 +421,8 @@ async function vistaGara(id, numero, vista) {
 async function vistaAtleta(k) {
   const a = (await atleti()).find((x) => x.k === k);
   if (!a) return `<header class="testata">${indietro('cerca', 'Cerca')}</header><p class="vuoto">Atleta non trovato.</p>`;
-  const elenco = (await eventi()).filter((e) => a.eventi.includes(e.id));
-  const pieni = await Promise.all(elenco.map((e) => evento(e.id)));
+  const elenco = (await eventi()).filter((e) => a.gare[e.id]);
+  const pieni = await Promise.all(elenco.map((e) => Promise.all(a.gare[e.id].map((c) => gara(e.id, c).catch(() => null))).then((x) => ({ id: e.id, gare: x.filter(Boolean) }))));
   const gruppi = [];
   let migliore = null, nGare = 0;
   const perSpecialita = new Map();
@@ -414,7 +438,7 @@ async function vistaAtleta(k) {
       if (cl?.pos != null && (migliore == null || cl.pos < migliore.pos)) migliore = { pos: cl.pos, sesso: g.sesso };
       if (cl?.ms != null) { if (!perSpecialita.has(g.specialita)) perSpecialita.set(g.specialita, []); perSpecialita.get(g.specialita).push({ e: elenco[i], cl, g }); }
       const passi = turni.map(({ t, b, r }) => `${turno(t)} ${prestazione(r) || '–'}${r.pos != null && t.risultati.length > 1 ? ` (${ordinale(r.pos, g.sesso)} batt. ${b.n})` : ''}`).join(' · ');
-      righe.push(link(`e/${ev.id}/g/${g.numero}`, 'voce', `
+      righe.push(link(`e/${ev.id}/g/${g.chiave}`, 'voce', `
         <div class="corpo"><div class="nome">${esc(g.specialita)}</div><div class="info">${esc(passi || (alVia ? 'Iscritto' : ''))}</div></div>
         <div class="lato"><b>${cl ? ordinale(cl.pos, g.sesso) : ''}</b><small>${cl ? esc(cl.ms != null ? tempo(cl.ms) : cl.valore != null ? cl.valore + ' pt' : '') + (g.classifica ? ` · su ${classificati(g)}` : '') : ''}</small></div>`));
     }
@@ -456,6 +480,24 @@ async function vistaSocieta(codice) {
     ${etichetta('Atleti', String(tutti.length))}<div class="lista">${tutti.map((a) => link(`a/${a.k}`, 'voce', `<div class="corpo"><div class="nome">${esc(nomeProprio(a.nome))}</div><div class="info">${esc(nomeProprio(a.categorie))}</div></div>${freccia}`)).join('')}</div>`;
 }
 
+const MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
+async function vistaCalendario() {
+  const [cal, ev] = await Promise.all([calendario(), eventi().catch(() => [])]);
+  const future = cal.filter((c) => c.al >= oggi()), passate = cal.filter((c) => c.al < oggi()).reverse();
+  const perMese = new Map();
+  for (const c of future) { const m = c.dal.slice(0, 7); if (!perMese.has(m)) perMese.set(m, []); perMese.get(m).push(c); }
+  const voce = (c, passata) => {
+    const salvata = passata ? ev.find((e) => e.dal === c.dal && nomeProprio(e.luogo).toLowerCase() === nomeProprio(c.luogo || '').toLowerCase()) : null;
+    const dentro = `<span class="giorno${passata ? ' passato' : ''}">${periodo(c.dal, c.al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(c.nome))}</div><div class="info">${esc(c.luogo ? nomeProprio(c.luogo) : 'luogo da definire')}${c.nota ? ' · ' + esc(c.nota) : ''}${salvata ? ' · risultati disponibili' : ''}</div></div>${salvata ? freccia : ''}`;
+    return salvata ? link(`e/${salvata.id}`, 'voce', dentro) : `<div class="voce">${dentro}</div>`;
+  };
+  return `
+    <header class="testata"><div class="riga-alta">${indietro('', 'Gare')}</div><h1>Calendario</h1><div class="sotto">Stagione ${stagioneDi()} · ${future.length} gare in programma</div></header>
+    ${[...perMese].map(([m, gare]) => etichetta(`${MESI[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`, `${gare.length} ${gare.length === 1 ? 'gara' : 'gare'}`) + `<div class="lista">${gare.map((c) => voce(c, false)).join('')}</div>`).join('') || '<p class="vuoto">Nessuna gara in programma.</p>'}
+    ${passate.length ? etichetta('Già disputate', String(passate.length)) + `<div class="lista">${passate.map((c) => voce(c, true)).join('')}</div>` : ''}
+    <p class="piccolo">Dal calendario gare e dal calendario eventi della federazione, riletti una volta al giorno.</p>`;
+}
+
 async function vistaArchivio() {
   const ev = await eventi();
   const stagioni = [...new Set(ev.map((e) => e.stagione))];
@@ -488,6 +530,7 @@ async function disegna(inAlto = false, silenzioso = false) {
     else if (p[0] === 'a' && p[1]) html = await vistaAtleta(p[1]);
     else if (p[0] === 's' && p[1]) html = await vistaSocieta(p[1]);
     else if (p[0] === 'archivio') html = await vistaArchivio();
+    else if (p[0] === 'calendario') html = await vistaCalendario();
     else if (p[0] === 'cerca') html = await vistaCerca();
     else html = await vistaGare();
     if (mio !== giro) return;
@@ -497,7 +540,9 @@ async function disegna(inAlto = false, silenzioso = false) {
     if (mio !== giro) return;
     app.innerHTML = `<header class="testata">${indietro('', 'Gare')}</header><p class="vuoto">Non riesco a caricare questi dati. Controlla la connessione e riprova.</p><p class="piccolo">${esc(e.message)}</p>`;
   }
-  const scheda = !p[0] || p[0] === 'e' ? 'gare' : p[0] === 'archivio' ? 'archivio' : 'cerca';
+  const scheda = !p[0] || p[0] === 'e' || p[0] === 'calendario' ? 'gare' : p[0] === 'archivio' ? 'archivio' : 'cerca';
+  const senzaRete = document.getElementById('senza-rete');
+  if (senzaRete) senzaRete.hidden = !daCopia;
   document.querySelectorAll('.barra a').forEach((a) => a.classList.toggle('attiva', a.dataset.tab === scheda));
   if (inAlto) window.scrollTo(0, 0);
   if (document.getElementById('q') && cercato) aggiornaCerca();
@@ -530,7 +575,7 @@ window.addEventListener('hashchange', () => {
 
 disegna();
 
-// Durante una gara in diretta la pagina si aggiorna da sola ogni mezzo minuto.
+// Durante una gara in diretta la pagina si aggiorna da sola ogni 20 secondi: scarica l'indice e, solo se è cambiata, la specialità aperta.
 setInterval(async () => {
   if (document.hidden || cercato) return;
   const p = rotta.split('/');
@@ -538,6 +583,6 @@ setInterval(async () => {
   const ev = await eventi().catch(() => []);
   const interessa = p[0] === 'e' ? ev.find((e) => e.id === p[1]) : ev[0];
   if (interessa && interessa.vivo && (inDiretta(interessa.aggiornato) || interessa.pagineDaLeggere > 0)) disegna(false, true);
-}, 30000);
+}, 20000);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

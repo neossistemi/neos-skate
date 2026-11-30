@@ -73,3 +73,11 @@ I giorni di gara vengono dal calendario federale, che l'app rilegge una volta al
 4. A gare finite fa solo il controllo dell'elenco. Ogni notte GitHub copia le pagine originali delle gare nuove in `archivio/`, così restano anche fuori da Netlify.
 
 L'app unisce l'archivio del progetto (`sito/dati`) con i dati salvati in diretta: se una gara è in tutti e due, vince quella in diretta.
+
+## Velocità con molti spettatori
+
+- **Dati a pezzi:** per ogni gara c'è un indice leggero (`evento-<id>`) e un file per specialità (`gara-<id>-<chiave>`). Il telefono scarica solo quello che guarda.
+- **Niente di nuovo:** l'indice porta un'impronta per ogni specialità; l'app la riscarica solo se è cambiata, e il server risponde "non modificato" quando il file è lo stesso.
+- **Copia condivisa:** le risposte di `/api` restano 10 secondi sulla rete di Netlify e vengono servite a tutti; poi si rinnovano in background.
+- **Copia sul telefono:** `sito/sw.js` salva app e ultimi dati visti. Se la rete non risponde entro 2-3 secondi mostra quelli, con un avviso.
+- **Caratteri in casa:** `sito/caratteri/`, senza richieste a siti esterni.

@@ -1,0 +1,7 @@
+Caratteri usati dall'app, serviti dal sito stesso (sottoinsieme latino, peso variabile).
+
+- inter.woff2          Inter, pesi 400-700          © The Inter Project Authors
+- space-grotesk.woff2  Space Grotesk, pesi 600-700  © The Space Grotesk Project Authors
+
+Entrambi sono distribuiti con licenza SIL Open Font License 1.1: https://openfontlicense.org
+I file sono quelli pubblicati da Google Fonts, non modificati.

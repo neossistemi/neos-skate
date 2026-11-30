@@ -1,6 +1,7 @@
 [
  {
   "id": "2026-11-28-pescara-408378",
+  "formato": 2,
   "nome": "4 TROFEO NAZIONALE CITTA' DI PESCARA",
   "luogo": "PESCARA",
   "dal": "2026-11-28",
@@ -15,6 +16,7 @@
  },
  {
   "id": "2026-11-08-imola-173602",
+  "formato": 2,
   "nome": "49^ GRAN PREMIO INDOOR CITTA' DI IMOLA",
   "luogo": "IMOLA",
   "dal": "2026-11-08",

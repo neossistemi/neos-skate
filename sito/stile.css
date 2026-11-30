@@ -1,4 +1,6 @@
 /* Neos Skate: un solo tema scuro, colonna stretta da telefono, verde per ciò che conta (stato, qualificati, scheda attiva). */
+@font-face { font-family: Inter; src: url('caratteri/inter.woff2') format('woff2'); font-weight: 400 700; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Space Grotesk'; src: url('caratteri/space-grotesk.woff2') format('woff2'); font-weight: 600 700; font-style: normal; font-display: swap; }
 :root {
   color-scheme: dark;
   --fondo: #0B1220;
@@ -156,3 +158,7 @@ details .programma span { color: var(--tenue); display: inline-block; width: 28p
 
 .piede { padding: 4px 16px 14px; font-size: 12px; line-height: 1.5; color: var(--tenue); text-align: center; }
 .piede a { text-decoration: underline; text-underline-offset: 2px; }
+
+.senza-rete { position: sticky; top: 0; z-index: 5; padding: 8px 16px; background: var(--ambra); color: var(--su-ambra); font-size: 13px; font-weight: 600; text-align: center; }
+.senza-rete[hidden] { display: none; }
+.etichetta a.verde { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; min-height: 24px; }

@@ -60,7 +60,9 @@ r = await giro(2, 'continua');
 const ev = await magazzino.leggi('dati/evento-2026-11-28-pescara-408378');
 const statico = JSON.parse(readFileSync('sito/dati/evento-2026-11-28-pescara-408378.json', 'utf8'));
 attesi('dopo tre giri ha tutte le 241 pagine', r.gareAggiornate[0]?.daLeggere === 0);
-attesi('i dati sono identici a quelli costruiti dall\'archivio', JSON.stringify(ev) === JSON.stringify(statico));
+attesi('l\'indice è identico a quello costruito dall\'archivio', JSON.stringify(ev) === JSON.stringify(statico));
+const g26 = await magazzino.leggi('dati/gara-2026-11-28-pescara-408378-26');
+attesi('ogni specialità ha il suo file, identico a quello dell\'archivio', JSON.stringify(g26) === readFileSync('sito/dati/gara-2026-11-28-pescara-408378-26.json', 'utf8') && [...deposito.keys()].filter((k) => k.startsWith('dati/gara-')).length === 56);
 
 r = await giro(3, 'gara ancora "calda", nessuna novità');
 attesi('guarda solo l\'indice, nessuna pagina', richieste.length === 1 && r.pagineLette === 0);
@@ -74,7 +76,8 @@ ritocchi['408378/index.php'] = indice.replaceAll('Aggiornamento del 29/11/26 19:
 ritocchi['408378/1_2_R.htm'] = leggiFile('408378', '1_2_R.htm').replace('40.926', '40.900');
 r = await giro(5, 'esce una stampa corretta (finale Seniores F 500 m)');
 const dopo = await magazzino.leggi('dati/evento-2026-11-28-pescara-408378');
-const finale = dopo.gare.find((g) => g.numero === 1).turni[1].risultati[0].righe[0];
+const finale = (await magazzino.leggi('dati/gara-2026-11-28-pescara-408378-1')).turni[1].risultati[0].righe[0];
+attesi('riscrive solo le specialità cambiate (4 su 56)', r.gareAggiornate[0]?.specialitaScritte <= 4 && r.gareAggiornate[0]?.specialitaScritte >= 1);
 attesi('rilegge solo le 4 pagine con la stella (3 già segnate dalla bacheca + quella nuova)', r.pagineLette === 4);
 attesi('il tempo corretto è arrivato nei dati (40.900)', finale.ms === 40900);
 attesi('l\'ora di aggiornamento è quella nuova', dopo.aggiornato === '2026-11-29T20:04');
@@ -85,7 +88,7 @@ const eventi = await magazzino.leggi('dati/eventi');
 const atleti = await magazzino.leggi('dati/atleti');
 attesi('le gare salvate sono due', eventi.length === 2 && eventi[0].id.includes('pescara'));
 attesi('gli atleti in archivio sono 743', atleti.length === 743);
-attesi('chi ha corso in tutte e due le gare le ha entrambe', atleti.some((a) => a[6].length === 2));
+attesi('chi ha corso in tutte e due le gare le ha entrambe', atleti.some((a) => Object.keys(a[6]).length === 2));
 
 r = await giro(41, 'rilettura completa di sicurezza dopo mezz\'ora');
 attesi('rimette in coda tutta la gara cambiata', r.pagineLette === 90);
@@ -117,6 +120,15 @@ r = await giro(IMOLA + 1, 'un minuto dopo'); attesi('lavora ancora', !r.saltato)
 r = await giro(IMOLA + 16 * 60, 'a mezzanotte'); attesi('di notte torna in riposo', r.modo === 'riposo');
 r = await giro(IMOLA + 4 * 24 * 60 + 60, 'sabato 12 dicembre alle 9: la gara aggiunta dopo');
 attesi('la gara scoperta dal calendario fa partire il controllo al minuto', r.modo === 'giorno di gara' && r.ogniMinuti === 1);
+
+// --- dati salvati nella forma vecchia: si rifanno da soli al primo giro, senza scaricare nulla ---
+const stato = await magazzino.leggi('stato');
+delete stato.formato; delete stato.gare;
+await magazzino.scrivi('stato', stato);
+await magazzino.scrivi('dati/eventi', [{ id: 'vecchio' }]);
+for (const k of [...deposito.keys()]) if (k.startsWith('dati/gara-') || k.startsWith('dati/evento-')) deposito.delete(k);
+r = await giro(IMOLA + 16 * 60 + 1, 'dopo un cambio di forma dei dati');
+attesi('rifà i file dalle pagine salvate senza contattare la federazione', richieste.length === 0 && (await magazzino.leggi('dati/eventi')).length === 2 && [...deposito.keys()].filter((k) => k.startsWith('dati/gara-')).length === 85);
 
 console.log(guasti ? `\nDa sistemare: ${guasti}` : '\nIl giro di aggiornamento si comporta come previsto.');
 process.exit(guasti ? 1 : 0);

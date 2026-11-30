@@ -8,12 +8,12 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap">
+<link rel="preload" href="caratteri/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="stile.css">
 </head>
 <body>
 <div class="guscio">
+  <div id="senza-rete" class="senza-rete" role="status" hidden>Rete assente: stai vedendo gli ultimi dati salvati sul telefono.</div>
   <main id="app" aria-live="polite"><p class="vuoto">Carico i risultati…</p></main>
   <footer class="piede">App indipendente, non ufficiale FISR. Dati: <a href="https://www.fisr.it/corsa/risultati.html" target="_blank" rel="noopener">bacheca virtuale e calendario FISR</a>.</footer>
   <nav class="barra" aria-label="Sezioni">
