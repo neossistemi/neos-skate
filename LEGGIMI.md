@@ -1,0 +1,60 @@
+# NEOS-SKATE 3 – risultati del pattinaggio corsa
+
+Stato: **fase 3 – aggiornamento automatico pronto, non ancora pubblicato**.
+L'app e il giro di aggiornamento sono provati in locale su dati veri; le funzioni Netlify non hanno ancora girato sul servizio vero.
+Il sito e il repository attuali non sono stati toccati.
+
+## Cosa c'è
+
+| Cartella | Contenuto |
+|---|---|
+| `lib/bacheca.js` | Il lettore: trasforma le pagine della bacheca virtuale FISR/Rollergames in dati ordinati. Nessuna dipendenza. |
+| `scripts/prova-lettore.mjs` | Prova il lettore su tutte le bacheche salvate e fa i controlli incrociati. |
+| `archivio/` | Le bacheche salvate così come le serve il sito (Pescara 28-29/11/26, Imola 08/11/26). |
+| `sito/` | L'app: `index.html`, `app.js`, `stile.css` e la cartella `dati/` che l'app legge. È la cartella da pubblicare. |
+| `scripts/costruisci-dati.mjs` | Rigenera `sito/dati/` partendo dall'archivio. |
+| `scripts/prova-schermate.mjs` | Disegna le schermate senza browser e segnala valori vuoti o errori. |
+| `lib/aggiornamento.js` | Il giro di aggiornamento: elenco federale, pagine nuove, dati dell'app. |
+| `lib/federazione.js` | Dove si trovano le bacheche in corso e come si scaricano le pagine. |
+| `lib/dati.js` | Dai dati letti ai file che l'app mostra. |
+| `netlify/functions/aggiorna.mjs` | Funzione programmata: fa un giro di aggiornamento ogni minuto e salva su Netlify Blobs. |
+| `netlify/functions/api.mjs` | Dà all'app i dati salvati: `/api/eventi`, `/api/evento/<id>`, `/api/atleti`, `/api/stato`, `/api/grezzo/<id>`. |
+| `scripts/prova-aggiornamento.mjs` | Simula una gara in corso con una finta federazione e controlla il giro di aggiornamento. |
+
+## Come provarlo
+
+    node scripts/prova-lettore.mjs archivio
+    node scripts/prova-aggiornamento.mjs archivio
+    node scripts/costruisci-dati.mjs archivio sito/dati
+
+Per vedere l'app sul proprio computer: aprire un terminale nella cartella `sito` e lanciare
+`python -m http.server 8000`, poi aprire `http://localhost:8000`.
+
+Serve solo Node 20 o superiore, senza installare nulla.
+
+## Cosa legge il lettore
+
+- **Indice della bacheca**: evento, luogo, date, organizzatore, ora dell'ultimo aggiornamento, programma,
+  elenco di categorie, gare, turni e classifiche, stampe uscite negli ultimi 5 minuti.
+- **Ordini di partenza**: batterie, pettorale, atleta, società, provincia, regola di passaggio del turno.
+- **Risultati di turno**: posizione, tempo o punti, punteggio delle categorie giovanili con eventuale penalità,
+  esiti (non partito, eliminato, doppiato, squalificato, ritirato), false partenze, ammonizioni, diffide, squalifiche.
+- **Classifiche finali** di categoria e **classifica per società**.
+- **Chi passa il turno**: dove la bacheca lo evidenzia si usa quello; dove non lo segna si applica la regola
+  scritta nell'ordine di partenza.
+
+## Come si trovano le gare (per le fasi successive)
+
+- Le gare in corso sono elencate nella sezione "Bacheche virtuali" in fondo alla pagina
+  `https://www.fisr.info/attivita/corsa_risultati.php` (da controllare sia nella stagione corrente sia nella precedente).
+- Ogni bacheca resta al suo indirizzo `…/bacheca_virtuale/segretari/<numero>/index.php` finché quel segretario non la riusa.
+- Dopo l'omologazione nell'archivio federale restano solo le classifiche finali: batterie e turni vanno salvati prima.
+
+## Come si aggiorna da sola
+
+1. Ogni 5 minuti (ogni 2 se c'è una gara in corso) legge la sezione "Bacheche virtuali" della pagina federale dei risultati.
+2. Per ogni bacheca nuova o cambiata legge l'indice, poi le pagine mancanti e quelle con la stella, a lotti di 90 per giro.
+3. Ogni mezz'ora, se la gara è cambiata, rilegge tutto: le correzioni non sempre hanno la stella.
+4. A gare finite fa solo il controllo dell'elenco. Le pagine originali restano salvate e si scaricano da `/api/grezzo/<id>` per metterle in `archivio/`.
+
+L'app unisce l'archivio del progetto (`sito/dati`) con i dati salvati in diretta: se una gara è in tutti e due, vince quella in diretta.

@@ -1,0 +1,514 @@
+// Neos Skate – risultati del pattinaggio corsa. Nessuna libreria: solo il browser.
+const DATI = 'dati/';
+const app = document.getElementById('app');
+
+// ---------- dati ----------
+const memoria = new Map();
+function carica(file) {
+  if (!memoria.has(file)) {
+    memoria.set(file, fetch(DATI + file).then((r) => {
+      if (!r.ok) throw new Error(`${file}: risposta ${r.status}`);
+      return r.json();
+    }).catch((e) => { memoria.delete(file); throw e; }));
+  }
+  return memoria.get(file);
+}
+// Dati vivi: quelli che la funzione di aggiornamento salva durante le gare. Se non ci sono (anteprima, rete assente) resta l'archivio.
+const vivi = new Map();
+function vivo(percorso, durataMs = 20000) {
+  const c = vivi.get(percorso);
+  if (c && Date.now() - c.t < durataMs) return c.p;
+  const p = fetch('api/' + percorso).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  vivi.set(percorso, { t: Date.now(), p });
+  return p;
+}
+async function eventi() {
+  const [archivio, live] = await Promise.all([carica('eventi.json').catch(() => []), vivo('eventi')]);
+  const tutti = new Map(archivio.map((e) => [e.id, e]));
+  for (const e of Array.isArray(live) ? live : []) tutti.set(e.id, { ...e, vivo: true });
+  return [...tutti.values()].sort((a, b) => (a.dal < b.dal ? 1 : a.dal > b.dal ? -1 : 0));
+}
+async function evento(id) {
+  const live = await vivo('eventi');
+  if (Array.isArray(live) && live.some((e) => e.id === id)) {
+    const ev = await vivo('evento/' + id);
+    if (ev && !ev.errore) return ev;
+  }
+  return carica(`evento-${id}.json`);
+}
+async function atleti() {
+  const [archivio, live] = await Promise.all([carica('atleti.json').catch(() => []), vivo('atleti', 60000)]);
+  const tutti = new Map();
+  for (const r of [...archivio, ...(Array.isArray(live) ? live : [])]) {
+    const v = tutti.get(r[0]);
+    if (v) v.eventi = [...new Set([...v.eventi, ...r[6]])];
+    else tutti.set(r[0], { k: r[0], nome: r[1], societa: r[2], codice: r[3], provincia: r[4], categorie: r[5], eventi: [...r[6]] });
+  }
+  return [...tutti.values()];
+}
+
+// ---------- testo ----------
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const PICCOLE = new Set(['di', 'del', 'della', 'dei', 'delle', 'e', 'per', 'in', 'a', 'da']);
+function nomeProprio(s) {
+  return String(s ?? '').toLowerCase()
+    .replace(/(^|[\s'’\-.(+\/])(\p{L})/gu, (m, a, b) => a + b.toUpperCase())
+    .replace(/\b(Citt|Societ)a'/g, '$1à');
+}
+function titolo(s) {
+  return nomeProprio(s).split(' ').map((p, i) => (i && PICCOLE.has(p.toLowerCase()) ? p.toLowerCase() : p)).join(' ').replace(/^(\d+)[\^°]?\s/, '$1° ');
+}
+const categoria = (c, s) => `${nomeProprio(c)}${s ? ' ' + s : ''}`;
+const ordinale = (pos, sesso) => (pos == null ? '–' : `${pos}${sesso === 'F' ? 'ª' : '°'}`);
+const gm = (iso) => { const [, m, g] = iso.split('-'); return `${g}/${m}`; };
+function periodo(dal, al, conAnno = true) {
+  if (!dal) return '';
+  const anno = conAnno ? '/' + dal.slice(2, 4) : '';
+  if (!al || al === dal) return gm(dal) + anno;
+  if (dal.slice(0, 7) === al.slice(0, 7)) return `${dal.slice(8)}–${gm(al)}${anno}`;
+  return `${gm(dal)}–${gm(al)}${anno}`;
+}
+const quando = (iso) => (iso ? `${gm(iso.slice(0, 10))} · ${iso.slice(11, 16)}` : '');
+function tempo(ms) {
+  if (ms == null) return '';
+  const min = Math.floor(ms / 60000), sec = Math.floor((ms % 60000) / 1000), mil = String(ms % 1000).padStart(3, '0');
+  return min ? `${min}:${String(sec).padStart(2, '0')}.${mil}` : `${sec}.${mil}`;
+}
+const ESITI = { NP: 'Non partito', ELIM: 'Eliminato', DOPP: 'Doppiato', SQ: 'Squalificato', RIT: 'Ritirato' };
+function prestazione(r) {
+  const pezzi = [];
+  if (r.ms != null) pezzi.push(tempo(r.ms));
+  if (r.punti != null) pezzi.push(`${r.punti} pt`);
+  if (r.esito) pezzi.push(ESITI[r.esito] || r.grezzo || r.esito);
+  return pezzi.join(' · ');
+}
+const TURNO = { QUALIFICAZIONE: 'Qualifica', SEMIFINALE: 'Semifinale', FINALE: 'Finale', QUARTI: 'Quarti', BATTERIE: 'Batterie' };
+const turno = (t) => TURNO[t?.nome] || (t?.nome ? nomeProprio(t.nome) : 'Gara');
+function stagioneDi(d = new Date()) { const a = d.getMonth() >= 9 ? d.getFullYear() : d.getFullYear() - 1; return `${a}/${String(a + 1).slice(2)}`; }
+const oggi = () => new Date().toISOString().slice(0, 10);
+const classificati = (g) => (g.classifica || []).filter((r) => r.pos != null).length;
+// la bacheca è "in diretta" se l'ultimo aggiornamento è di meno di mezz'ora fa (ora italiana)
+const inDiretta = (iso) => { if (!iso) return false; const ora = new Date(new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Rome' }).replace(' ', 'T')); return Math.abs(ora - new Date(iso)) < 30 * 60000; };
+
+// ---------- pezzi di pagina ----------
+const freccia = '<svg class="freccia" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
+const lente = '<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
+const link = (rotta, classe, dentro) => `<a href="#/${esc(rotta)}" data-r="${esc(rotta)}" class="${classe}">${dentro}</a>`;
+const indietro = (rotta, testo) => link(rotta, 'indietro', `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>${esc(testo)}`);
+const etichetta = (t, lato = '') => `<div class="etichetta">${esc(t)}${lato ? `<span>${esc(lato)}</span>` : ''}</div>`;
+const campoCerca = (q = '') => `<div class="cerca">${lente}<label for="q" hidden>Cerca</label><input id="q" type="search" autocomplete="off" placeholder="Cerca atleta, società o gara" value="${esc(q)}"></div>`;
+
+function cartaEvento(e, viva = false) {
+  const segni = e.dettaglio === 'completo' ? '<span class="segno pieno">Batterie e turni salvati</span>' : '<span class="segno">Solo classifiche finali</span>';
+  return link(`e/${e.id}`, `carta${viva ? ' viva' : ''}`, `
+    <div class="alto"><span>${esc(nomeProprio(e.luogo))} · ${periodo(e.dal, e.al)}</span>${viva && e.aggiornato ? `<span>Agg. ${quando(e.aggiornato)}</span>` : ''}</div>
+    <strong>${esc(titolo(e.nome))}</strong>
+    <div class="sotto">${e.gare} gare · ${e.atleti} atleti · ${e.societa} società</div>
+    ${viva ? '' : `<div class="segni">${segni}</div>`}`);
+}
+
+// ---------- viste ----------
+let cercato = '';
+const filtri = new Map();
+
+async function vistaGare() {
+  const [ev, cal] = await Promise.all([eventi(), carica('calendario.json').catch(() => [])]);
+  const prossime = cal.filter((c) => c.al >= oggi());
+  const [ultima, ...altre] = ev;
+  const diretta = ultima && inDiretta(ultima.aggiornato);
+  const prossima = prossime[0];
+  const giorni = prossima ? Math.max(0, Math.round((Date.parse(prossima.dal) - Date.parse(oggi())) / 86400000)) : null;
+  return `
+    <section class="eroe">
+      <canvas id="pista" aria-hidden="true"></canvas>
+      <div class="eroe-testo">
+        <div class="marca">NEOS SKATE</div>
+        <h1>Pattinaggio corsa</h1>
+        <div class="sotto">Gare nazionali e trofei · stagione ${stagioneDi()}</div>
+      </div>
+    </section>
+    ${campoCerca(cercato)}
+    <div id="esiti"></div>
+    <div id="sezioni">
+      ${ultima ? link(`e/${ultima.id}`, `vetrina${diretta ? ' diretta' : ''}`, `
+        <div class="alto"><span class="stato"><i></i>${diretta ? 'In diretta' : 'Ultima gara'}</span><span>${diretta ? 'Agg. ' + quando(ultima.aggiornato) : periodo(ultima.dal, ultima.al)}</span></div>
+        <strong>${esc(titolo(ultima.nome))}</strong>
+        <div class="sotto">${esc(nomeProprio(ultima.luogo))}${diretta ? '' : ' · ultimo aggiornamento ' + quando(ultima.aggiornato)}</div>
+        <div class="numeri"><div><b data-conta="${ultima.gare}">${ultima.gare}</b><span>gare</span></div><div><b data-conta="${ultima.atleti}">${ultima.atleti}</b><span>atleti</span></div><div><b data-conta="${ultima.societa}">${ultima.societa}</b><span>società</span></div></div>
+        <span class="apri">Apri la gara ${freccia}</span>`) : '<p class="vuoto">Nessuna gara in archivio.</p>'}
+      ${ultima ? etichetta('I vincitori', 'scorri') + `<div class="palco" id="palco" data-gara="${esc(ultima.id)}" tabindex="0" aria-label="Vincitori di ${esc(titolo(ultima.nome))}"><div class="podio fantasma"></div><div class="podio fantasma"></div></div>` : ''}
+      ${prossima ? etichetta('Prossima gara', `${prossime.length} in calendario`) + `<div class="conto"><div class="giorni"><b data-conta="${giorni}">${giorni}</b><span>${giorni === 1 ? 'giorno' : 'giorni'}</span></div><div class="corpo"><div class="nome">${esc(prossima.nome)}</div><div class="info">${esc(prossima.luogo)} · ${periodo(prossima.dal, prossima.al)}${prossima.nota ? ' · ' + esc(prossima.nota) : ''}</div></div></div>` : ''}
+      ${prossime.length > 1 ? `<div class="lista">${prossime.slice(1, 4).map((c) => `
+        <div class="voce"><span class="giorno">${periodo(c.dal, c.al, false)}</span><div class="corpo"><div class="nome">${esc(c.nome)}</div><div class="info">${esc(c.luogo)}${c.nota ? ' · ' + esc(c.nota) : ''}</div></div></div>`).join('')}</div>` : ''}
+      ${altre.length ? etichetta('Risultati recenti') + `<div class="lista">${altre.slice(0, 5).map((e) => link(`e/${e.id}`, 'voce', `
+        <span class="giorno passato">${periodo(e.dal, e.al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(e.nome))}</div><div class="info">${esc(nomeProprio(e.luogo))} · ${e.gare} gare · ${e.atleti} atleti</div></div>${freccia}`)).join('')}</div>` : ''}
+    </div>`;
+}
+
+// ---------- movimento della home ----------
+const fermo = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Pista in prospettiva: le corsie corrono verso chi guarda.
+function avviaPista(tela) {
+  const ctx = tela.getContext('2d');
+  if (!ctx) return;
+  let w = 0, h = 0, prima = performance.now();
+  const nuova = (sparsa) => ({ corsia: Math.floor(Math.random() * 9) - 4 + (Math.random() - 0.5) * 0.3, z: sparsa ? Math.random() : 1, v: 0.22 + Math.random() * 0.5 });
+  const strisce = Array.from({ length: 54 }, () => nuova(true));
+  const misura = () => { const d = Math.min(window.devicePixelRatio || 1, 2); w = tela.clientWidth; h = tela.clientHeight; tela.width = w * d; tela.height = h * d; ctx.setTransform(d, 0, 0, d, 0, 0); };
+  function passo(ora) {
+    if (!tela.isConnected) return;
+    const dt = Math.min(0.05, (ora - prima) / 1000); prima = ora;
+    ctx.clearRect(0, 0, w, h);
+    const ox = w * 0.74, oy = h * 0.12, largo = w * 0.36, fondo = h + 24;
+    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(61,220,132,0.09)';
+    for (let c = -5; c <= 5; c++) { ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + c * largo, fondo); ctx.stroke(); }
+    ctx.lineCap = 'round';
+    for (const s of strisce) {
+      s.z -= s.v * dt;
+      if (s.z <= 0.02) Object.assign(s, nuova(false));
+      const p = 1 - s.z, q = p * p, p0 = Math.max(0, p - 0.05 - 0.1 * p), q0 = p0 * p0;
+      ctx.strokeStyle = `rgba(61,220,132,${(0.06 + 0.55 * q).toFixed(3)})`;
+      ctx.lineWidth = 0.6 + 2.6 * q;
+      ctx.beginPath(); ctx.moveTo(ox + s.corsia * largo * q0, oy + (fondo - oy) * q0); ctx.lineTo(ox + s.corsia * largo * q, oy + (fondo - oy) * q); ctx.stroke();
+    }
+    if (!fermo()) requestAnimationFrame(passo);
+  }
+  misura();
+  if (window.ResizeObserver) new ResizeObserver(misura).observe(tela);
+  requestAnimationFrame(passo);
+}
+
+// I numeri salgono fino al valore vero.
+function contaSu(radice) {
+  if (fermo()) return;
+  for (const el of radice.querySelectorAll('[data-conta]')) {
+    const fine = Number(el.dataset.conta);
+    if (!Number.isFinite(fine) || fine < 4) continue;
+    const inizio = performance.now(), da = Math.round(fine * 0.55);
+    const passo = (ora) => {
+      if (!el.isConnected) return;
+      const t = Math.min(1, (ora - inizio) / 900), dolce = 1 - Math.pow(1 - t, 3);
+      el.textContent = Math.round(da + (fine - da) * dolce);
+      if (t < 1) requestAnimationFrame(passo);
+    };
+    requestAnimationFrame(passo);
+  }
+}
+
+// La carta in vetrina si inclina seguendo il dito o il mouse.
+function avviaInclinazione(carta) {
+  if (fermo()) return;
+  carta.addEventListener('pointermove', (e) => {
+    const r = carta.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+    carta.style.transform = `perspective(700px) rotateY(${(x * 7).toFixed(2)}deg) rotateX(${(-y * 7).toFixed(2)}deg)`;
+    carta.style.setProperty('--luce-x', `${((x + 0.5) * 100).toFixed(0)}%`);
+    carta.style.setProperty('--luce-y', `${((y + 0.5) * 100).toFixed(0)}%`);
+  });
+  const riposo = () => { carta.style.transform = ''; };
+  carta.addEventListener('pointerleave', riposo);
+  carta.addEventListener('pointercancel', riposo);
+}
+
+// Giostra dei vincitori: si riempie con le classifiche e scorre da sola finché non la tocchi.
+async function riempiPalco(palco) {
+  const id = palco.dataset.gara;
+  const ev = await evento(id).catch(() => null);
+  if (!palco.isConnected) return;
+  const primi = (ev?.gare || []).map((g) => ({ g, p: (g.classifica || []).find((r) => r.pos === 1) })).filter((x) => x.p);
+  if (!primi.length) { palco.previousElementSibling?.remove(); palco.remove(); return; }
+  palco.innerHTML = primi.map(({ g, p }) => link(`e/${id}/g/${g.numero}/c`, 'podio', `
+    <div class="alto"><span class="segno">${esc(categoria(g.categoria, g.sesso))}</span><span>${esc(g.specialita)}</span></div>
+    <strong>${esc(p.atleta ? nomeProprio(p.atleta) : p.societa)}</strong>
+    <div class="basso"><span>${esc(p.atleta ? p.societa : '')}</span><b>${esc(p.ms != null ? tempo(p.ms) : p.valore != null ? p.valore + ' pt' : '')}</b></div>`)).join('');
+  if (fermo()) return;
+  let toccata = false;
+  const ferma = () => { toccata = true; };
+  ['pointerdown', 'wheel', 'keydown', 'touchstart'].forEach((t) => palco.addEventListener(t, ferma, { passive: true }));
+  const giro = setInterval(() => {
+    if (!palco.isConnected || toccata) { clearInterval(giro); return; }
+    if (document.hidden) return;
+    const passo = (palco.firstElementChild?.offsetWidth || 240) + 10;
+    const fine = palco.scrollLeft + palco.clientWidth >= palco.scrollWidth - 4;
+    palco.scrollTo({ left: fine ? 0 : palco.scrollLeft + passo, behavior: 'smooth' });
+  }, 3200);
+}
+
+function animaPagina() {
+  const tela = document.getElementById('pista');
+  if (tela) avviaPista(tela);
+  const palco = document.getElementById('palco');
+  if (palco) riempiPalco(palco);
+  const vetrina = app.querySelector('.vetrina');
+  if (vetrina) avviaInclinazione(vetrina);
+  contaSu(app);
+}
+
+async function vistaCerca() {
+  return `<header class="testata"><h1>Cerca</h1><div class="sotto">Atleti, società e gare in archivio</div></header>${campoCerca(cercato)}<div id="esiti"></div><div id="sezioni"><p class="vuoto">Scrivi almeno due lettere.</p></div>`;
+}
+
+async function esitiCerca(q) {
+  const parole = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (q.trim().length < 2) return '';
+  const [tutti, ev] = await Promise.all([atleti(), eventi()]);
+  const dentro = (s) => parole.every((p) => s.toLowerCase().includes(p));
+  const trovati = tutti.filter((a) => dentro(a.nome));
+  const soc = new Map();
+  for (const a of tutti) if (a.codice != null && dentro(a.societa)) soc.set(a.codice, { nome: a.societa, provincia: a.provincia, n: (soc.get(a.codice)?.n || 0) + 1 });
+  const gare = ev.filter((e) => dentro(`${e.nome} ${e.luogo}`));
+  if (!trovati.length && !soc.size && !gare.length) return `<p class="vuoto">Nessun risultato per "${esc(q)}".</p>`;
+  return `
+    ${trovati.length ? etichetta('Atleti', String(trovati.length)) + `<div class="lista">${trovati.slice(0, 30).map((a) => link(`a/${a.k}`, 'voce', `<div class="corpo"><div class="nome">${esc(nomeProprio(a.nome))}</div><div class="info">${esc(a.societa)}${a.provincia ? ` (${esc(a.provincia)})` : ''} · ${esc(nomeProprio(a.categorie))}</div></div>${freccia}`)).join('')}</div>` : ''}
+    ${soc.size ? etichetta('Società', String(soc.size)) + `<div class="lista">${[...soc].slice(0, 12).map(([codice, s]) => link(`s/${codice}`, 'voce', `<div class="corpo"><div class="nome">${esc(s.nome)}${s.provincia ? ` (${esc(s.provincia)})` : ''}</div><div class="info">${s.n} atleti in archivio</div></div>${freccia}`)).join('')}</div>` : ''}
+    ${gare.length ? etichetta('Gare', String(gare.length)) + gare.map((e) => cartaEvento(e)).join('') : ''}`;
+}
+
+async function vistaEvento(id) {
+  const ev = await evento(id);
+  const e = ev.evento;
+  const cats = [...new Set(ev.gare.map((g) => g.categoria))];
+  const scelta = filtri.get(id) || '';
+  const gruppi = new Map();
+  for (const g of ev.gare) {
+    if (scelta && g.categoria !== scelta) continue;
+    const chiave = categoria(g.categoria, g.sesso);
+    if (!gruppi.has(chiave)) gruppi.set(chiave, []);
+    gruppi.get(chiave).push(g);
+  }
+  const recenti = (ev.recenti || []).map((f) => {
+    if (/^cl_societa/.test(f)) return { nome: 'Classifica per società', info: '', rotta: `e/${id}/societa` };
+    for (const g of ev.gare) {
+      if (g.fileClassifica === f) return { nome: `${categoria(g.categoria, g.sesso)} · ${g.specialita}`, info: 'Classifica finale', rotta: `e/${id}/g/${g.numero}/c` };
+      for (const t of g.turni) {
+        if (t.fileRisultati === f) return { nome: `${categoria(g.categoria, g.sesso)} · ${g.specialita}`, info: `${turno(t)}, risultati`, rotta: `e/${id}/g/${g.numero}/t${t.n}` };
+        if (t.filePartenza === f) return { nome: `${categoria(g.categoria, g.sesso)} · ${g.specialita}`, info: `${turno(t)}, ordine di partenza`, rotta: `e/${id}/g/${g.numero}/p${t.n}` };
+      }
+    }
+    return null;
+  }).filter(Boolean);
+  const vincitore = (g) => { const p = (g.classifica || []).find((r) => r.pos === 1); return p ? `${ordinale(1, g.sesso)} ${nomeProprio(p.atleta || p.societa)}` : ''; };
+  const stato = (g) => {
+    if (g.classifica?.length) return vincitore(g);
+    const fatto = [...g.turni].reverse().find((t) => t.risultati);
+    if (fatto) return `${turno(fatto)}: risultati`;
+    return g.turni.some((t) => t.partenza) ? 'Ordine di partenza' : 'In programma';
+  };
+  const soc = ev.societa?.classifica || [];
+  return `
+    <header class="testata">
+      <div class="riga-alta">${indietro('', 'Gare')}${ev.aggiornato ? `<span class="pillola">Agg. ${quando(ev.aggiornato)}</span>` : ''}</div>
+      <h1>${esc(titolo(e.nome))}</h1>
+      <div class="sotto">${esc(nomeProprio(e.luogo))} · ${periodo(e.dal, e.al)}${e.organizzatore ? ' · ' + esc(e.organizzatore) : ''}</div>
+    </header>
+    <div class="filtri" role="group" aria-label="Categoria">
+      <button type="button" data-filtro="" aria-pressed="${!scelta}">Tutte</button>
+      ${cats.map((c) => `<button type="button" data-filtro="${esc(c)}" aria-pressed="${scelta === c}">${esc(nomeProprio(c))}</button>`).join('')}
+    </div>
+    ${recenti.length && !scelta ? etichetta('Ultime stampe', inDiretta(ev.aggiornato) ? 'ultimi 5 minuti' : 'alla chiusura della gara') + `<div class="lista">${recenti.map((r) => link(r.rotta, 'voce', `<div class="corpo"><div class="nome">${esc(r.nome)}</div>${r.info ? `<div class="info">${esc(r.info)}</div>` : ''}</div>${inDiretta(ev.aggiornato) ? '<span class="nuovo">Nuovo</span>' : freccia}`)).join('')}</div>` : ''}
+    ${[...gruppi].map(([nome, gare]) => etichetta(nome, `${gare.length} gare`) + `<div class="lista">${gare.map((g) => link(`e/${id}/g/${g.numero}`, 'voce', `
+      <div class="corpo"><div class="nome">${esc(g.specialita)}</div><div class="info">${esc(stato(g))}</div></div>${freccia}`)).join('')}</div>`).join('')}
+    ${soc.length && !scelta ? etichetta('Classifica società', `${soc.length} società`) + `<div class="lista">${soc.slice(0, 5).map((s) => link(`s/${s.codiceSocieta}`, 'voce', `<span class="num${s.pos === 1 ? ' primo' : ''}">${s.pos}</span><div class="corpo"><div class="nome">${esc(s.societa)}</div></div><div class="lato"><b>${s.punti}</b></div>`)).join('')}</div>${link(`e/${id}/societa`, 'indietro', 'Tutta la classifica')}` : ''}
+    ${ev.programma?.length && !scelta ? `<details><summary>Programma della giornata</summary><div class="programma">${ev.programma.map((p) => `<div>${p.n ? `<span>${p.n}</span>` : ''}${esc(p.testo)}</div>`).join('')}</div></details>` : ''}`;
+}
+
+async function vistaSocietaEvento(id) {
+  const ev = await evento(id);
+  const soc = ev.societa?.classifica || [];
+  return `
+    <header class="testata"><div class="riga-alta">${indietro(`e/${id}`, titolo(ev.evento.nome))}</div><h1>Classifica per società</h1><div class="sotto">${soc.length} società · valore ufficioso</div></header>
+    <div class="lista">${soc.map((s) => link(`s/${s.codiceSocieta}`, 'voce', `<span class="num${s.pos === 1 ? ' primo' : ''}">${s.pos}</span><div class="corpo"><div class="nome">${esc(s.societa)}</div><div class="info">${esc(Object.entries(s.perCategoria || {}).map(([c, p]) => `${c} ${p}`).join(' · '))}</div></div><div class="lato"><b>${s.punti}</b></div>`)).join('')}</div>`;
+}
+
+function rigaAtleta(r, sinistra, lato, extra = '') {
+  const nome = r.atleta ? nomeProprio(r.atleta) : r.societa;
+  const info = r.atleta ? `${r.societa}${r.provincia ? ` (${r.provincia})` : ''}${r.pettorale != null ? ` · n. ${r.pettorale}` : ''}` : (r.pettorale != null ? `n. ${r.pettorale}` : '');
+  const dentro = `<span class="num${sinistra === 1 ? ' primo' : ''}">${sinistra ?? ''}</span><div class="corpo"><div class="nome">${esc(nome)}</div><div class="info">${esc(info)}</div></div>${extra}<div class="lato">${lato}</div>`;
+  return r.k ? link(`a/${r.k}`, 'voce', dentro) : `<div class="voce">${dentro}</div>`;
+}
+
+async function vistaGara(id, numero, vista) {
+  const ev = await evento(id);
+  const g = ev.gare.find((x) => String(x.numero) === String(numero));
+  if (!g) return `<header class="testata">${indietro(`e/${id}`, 'Gara')}</header><p class="vuoto">Gara non trovata.</p>`;
+  const ultimo = [...g.turni].reverse().find((t) => t.risultati);
+  if (!vista) vista = g.classifica?.length ? 'c' : ultimo ? `t${ultimo.n}` : g.turni[0] ? `p${g.turni[0].n}` : 'c';
+  const base = `e/${id}/g/${g.numero}`;
+  const schede = [
+    ...g.turni.map((t) => ({ v: t.risultati ? `t${t.n}` : `p${t.n}`, nome: turno(t), n: t.n })),
+    ...(g.classifica?.length ? [{ v: 'c', nome: 'Classifica' }] : []),
+  ];
+  const attiva = (s) => s.v === vista || (s.n != null && vista.slice(1) === String(s.n) && vista !== 'c');
+  let corpo = '';
+  if (vista === 'c') {
+    corpo = `<div class="lista">${(g.classifica || []).map((r) => rigaAtleta(r, r.pos, `<b>${esc(r.ms != null ? tempo(r.ms) : r.valore != null ? r.valore + ' pt' : (ESITI[r.esito] || ''))}</b>${r.ms != null && r.valore != null ? `<small>${esc(r.valore)}</small>` : ''}`)).join('')}</div>
+      ${(g.noteClassifica || []).filter((n) => n.testo).map((n) => `<div class="nota">${esc(n.testo)}</div>`).join('')}`;
+  } else {
+    const t = g.turni.find((x) => String(x.n) === vista.slice(1));
+    const partenza = vista[0] === 'p';
+    const batterie = (partenza ? t?.partenza : t?.risultati) || [];
+    const scambio = t?.partenza && t?.risultati ? link(`${base}/${partenza ? 't' : 'p'}${t.n}`, 'indietro', partenza ? 'Vedi i risultati' : 'Vedi l\'ordine di partenza') : '';
+    const regola = t?.regola?.testo ? `<div class="avviso"><span class="q">Q</span><div>${esc(t.regola.testo)}.${!partenza && t.qualificazione ? (t.qualificazione.metodo === 'calcolato' ? ' Calcolato dall\'app: la bacheca qui non lo segna.' : ' Segnato dalla bacheca.') : ''}</div></div>` : '';
+    corpo = regola + batterie.map((b) => `
+      ${etichetta(b.n ? `Batteria ${b.n}` : partenza ? 'Ordine di partenza' : 'Risultati', partenza ? `${b.righe.length} al via` : b.tempoGara ? `tempo di gara ${b.tempoGara}` : '')}
+      <div class="lista">${b.righe.map((r) => partenza ? rigaAtleta(r, '', '') : rigaAtleta(r, r.pos, `<b class="${r.qualificato ? 'verde' : ''}">${esc(prestazione(r))}</b>${r.punteggio != null ? `<small>${esc(r.punteggio)}</small>` : ''}`, r.qualificato ? '<span class="q">Q</span>' : '')).join('')}</div>
+      ${(b.note || []).filter((n) => n.testo).map((n) => `<div class="nota">${esc(nomeProprio(n.testo).replace(/ N\. /, ' n. '))}</div>`).join('')}`).join('') + scambio;
+    if (!batterie.length) corpo = '<p class="vuoto">Non ancora pubblicato.</p>' + scambio;
+  }
+  return `
+    <header class="testata">
+      <div class="riga-alta">${indietro(`e/${id}`, titolo(ev.evento.nome))}</div>
+      <h1>${esc(categoria(g.categoria, g.sesso))} · ${esc(g.specialita)}</h1>
+    </header>
+    <div class="schede" role="tablist">${schede.map((s) => `<button type="button" role="tab" data-vista="${base}/${s.v}" aria-selected="${attiva(s)}">${esc(s.nome)}</button>`).join('')}</div>
+    ${corpo}`;
+}
+
+async function vistaAtleta(k) {
+  const a = (await atleti()).find((x) => x.k === k);
+  if (!a) return `<header class="testata">${indietro('cerca', 'Cerca')}</header><p class="vuoto">Atleta non trovato.</p>`;
+  const elenco = (await eventi()).filter((e) => a.eventi.includes(e.id));
+  const pieni = await Promise.all(elenco.map((e) => evento(e.id)));
+  const gruppi = [];
+  let migliore = null, nGare = 0;
+  const perSpecialita = new Map();
+  pieni.forEach((ev, i) => {
+    const righe = [];
+    for (const g of ev.gare) {
+      const cl = (g.classifica || []).find((r) => r.k === k);
+      const turni = [];
+      for (const t of g.turni) for (const b of t.risultati || []) { const r = b.righe.find((x) => x.k === k); if (r) turni.push({ t, b, r }); }
+      const alVia = g.turni.some((t) => (t.partenza || []).some((b) => b.righe.some((x) => x.k === k)));
+      if (!cl && !turni.length && !alVia) continue;
+      nGare++;
+      if (cl?.pos != null && (migliore == null || cl.pos < migliore.pos)) migliore = { pos: cl.pos, sesso: g.sesso };
+      if (cl?.ms != null) { if (!perSpecialita.has(g.specialita)) perSpecialita.set(g.specialita, []); perSpecialita.get(g.specialita).push({ e: elenco[i], cl, g }); }
+      const passi = turni.map(({ t, b, r }) => `${turno(t)} ${prestazione(r) || '–'}${r.pos != null && t.risultati.length > 1 ? ` (${ordinale(r.pos, g.sesso)} batt. ${b.n})` : ''}`).join(' · ');
+      righe.push(link(`e/${ev.id}/g/${g.numero}`, 'voce', `
+        <div class="corpo"><div class="nome">${esc(g.specialita)}</div><div class="info">${esc(passi || (alVia ? 'Iscritto' : ''))}</div></div>
+        <div class="lato"><b>${cl ? ordinale(cl.pos, g.sesso) : ''}</b><small>${cl ? esc(cl.ms != null ? tempo(cl.ms) : cl.valore != null ? cl.valore + ' pt' : '') + (g.classifica ? ` · su ${classificati(g)}` : '') : ''}</small></div>`));
+    }
+    if (righe.length) gruppi.push(link(`e/${ev.id}`, 'etichetta', `${esc(nomeProprio(elenco[i].luogo))} · ${periodo(elenco[i].dal, elenco[i].al)}<span>vedi la gara</span>`) + `<div class="lista">${righe.join('')}</div>`);
+  });
+  const confronti = [...perSpecialita].filter(([, v]) => v.length > 1).map(([nome, v]) => {
+    v.sort((x, y) => (x.e.dal < y.e.dal ? -1 : 1));
+    const max = Math.max(...v.map((x) => x.cl.ms));
+    const delta = (v[v.length - 1].cl.ms - v[0].cl.ms) / 1000;
+    return `<div class="carta"><div class="alto"><strong>${esc(nome)}</strong><strong class="${delta <= 0 ? 'verde' : ''}">${delta > 0 ? '+' : '−'}${Math.abs(delta).toFixed(1).replace('.', ',')} s</strong></div>
+      <div class="barre">${v.map((x, i) => `<div><div class="capo"><span>${esc(nomeProprio(x.e.luogo))} · ${gm(x.e.dal)}</span><span>${ordinale(x.cl.pos, x.g.sesso)} su ${classificati(x.g)}</span></div><div class="barra-t${i === v.length - 1 ? ' ultima' : ''}" style="width:${Math.round((x.cl.ms / max) * 100)}%">${tempo(x.cl.ms)}</div></div>`).join('')}</div>
+      <div class="piccolo">Piste diverse: il confronto dei tempi è indicativo.</div></div>`;
+  });
+  return `
+    <header class="testata">
+      <div class="riga-alta">${indietro('cerca', 'Cerca')}</div>
+      <h1>${esc(nomeProprio(a.nome))}</h1>
+      <div class="sotto">${esc(nomeProprio(a.categorie))} · ${link(`s/${a.codice}`, 'verde', esc(a.societa) + (a.provincia ? ` (${esc(a.provincia)})` : ''))}</div>
+    </header>
+    <div class="riquadri"><div><b>${nGare}</b><span>gare</span></div><div><b>${gruppi.length}</b><span>${gruppi.length === 1 ? 'manifestazione' : 'manifestazioni'}</span></div><div><b class="verde">${migliore ? ordinale(migliore.pos, migliore.sesso) : '–'}</b><span>miglior posto</span></div></div>
+    ${confronti.length ? etichetta('Stessa specialità nel tempo') + confronti.join('') : ''}
+    ${gruppi.join('')}`;
+}
+
+async function vistaSocieta(codice) {
+  const tutti = (await atleti()).filter((a) => String(a.codice) === String(codice));
+  if (!tutti.length) return `<header class="testata">${indietro('cerca', 'Cerca')}</header><p class="vuoto">Società non trovata.</p>`;
+  const ids = new Set(tutti.flatMap((a) => a.eventi));
+  const elenco = (await eventi()).filter((e) => ids.has(e.id));
+  const pieni = await Promise.all(elenco.map((e) => evento(e.id)));
+  const piazzamenti = pieni.map((ev, i) => {
+    const cl = ev.societa?.classifica || [];
+    const s = cl.find((x) => String(x.codiceSocieta) === String(codice));
+    return link(`e/${ev.id}/societa`, 'voce', `<span class="giorno passato">${periodo(elenco[i].dal, elenco[i].al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(elenco[i].nome))}</div><div class="info">${esc(nomeProprio(elenco[i].luogo))}</div></div><div class="lato"><b>${s ? `${s.pos}ª su ${cl.length}` : '–'}</b><small>${s ? s.punti + ' punti' : ''}</small></div>`);
+  });
+  return `
+    <header class="testata"><div class="riga-alta">${indietro('cerca', 'Cerca')}</div><h1>${esc(tutti[0].societa)}</h1><div class="sotto">${tutti[0].provincia ? esc(tutti[0].provincia) + ' · ' : ''}codice ${esc(codice)} · ${tutti.length} atleti in archivio</div></header>
+    ${etichetta('Classifiche società')}<div class="lista">${piazzamenti.join('')}</div>
+    ${etichetta('Atleti', String(tutti.length))}<div class="lista">${tutti.map((a) => link(`a/${a.k}`, 'voce', `<div class="corpo"><div class="nome">${esc(nomeProprio(a.nome))}</div><div class="info">${esc(nomeProprio(a.categorie))}</div></div>${freccia}`)).join('')}</div>`;
+}
+
+async function vistaArchivio() {
+  const ev = await eventi();
+  const stagioni = [...new Set(ev.map((e) => e.stagione))];
+  const scelta = filtri.get('archivio') || stagioni[0];
+  return `
+    <header class="testata"><h1>Archivio</h1><div class="sotto">${ev.length} gare salvate</div></header>
+    <div class="filtri" role="group" aria-label="Stagione">${stagioni.map((s) => `<button type="button" data-filtro="${esc(s)}" aria-pressed="${s === scelta}">${esc(s)}</button>`).join('')}</div>
+    ${ev.filter((e) => e.stagione === scelta).map((e) => cartaEvento(e)).join('')}
+    <p class="piccolo">Nell'archivio federale restano solo le classifiche finali. Batterie e turni si conservano solo se l'app li salva finché la bacheca è online.</p>`;
+}
+
+// ---------- navigazione ----------
+let rotta = decodeURIComponent((location.hash || '').replace(/^#\/?/, ''));
+let giro = 0;
+
+function vai(nuova) {
+  rotta = nuova;
+  try { const h = '#/' + nuova; if (location.hash !== h) location.hash = h; } catch { /* in anteprima l'indirizzo può non cambiare */ }
+  disegna(true);
+}
+
+async function disegna(inAlto = false, silenzioso = false) {
+  const mio = ++giro;
+  const p = rotta.split('/');
+  try {
+    let html;
+    if (p[0] === 'e' && p[2] === 'g') html = await vistaGara(p[1], p[3], p[4]);
+    else if (p[0] === 'e' && p[2] === 'societa') html = await vistaSocietaEvento(p[1]);
+    else if (p[0] === 'e' && p[1]) html = await vistaEvento(p[1]);
+    else if (p[0] === 'a' && p[1]) html = await vistaAtleta(p[1]);
+    else if (p[0] === 's' && p[1]) html = await vistaSocieta(p[1]);
+    else if (p[0] === 'archivio') html = await vistaArchivio();
+    else if (p[0] === 'cerca') html = await vistaCerca();
+    else html = await vistaGare();
+    if (mio !== giro) return;
+    app.innerHTML = html;
+    try { if (!silenzioso) animaPagina(); else { const palco = document.getElementById('palco'); if (palco) riempiPalco(palco); const tela = document.getElementById('pista'); if (tela) avviaPista(tela); } } catch { /* le animazioni non devono mai fermare la pagina */ }
+  } catch (e) {
+    if (mio !== giro) return;
+    app.innerHTML = `<header class="testata">${indietro('', 'Gare')}</header><p class="vuoto">Non riesco a caricare questi dati. Controlla la connessione e riprova.</p><p class="piccolo">${esc(e.message)}</p>`;
+  }
+  const scheda = !p[0] || p[0] === 'e' ? 'gare' : p[0] === 'archivio' ? 'archivio' : 'cerca';
+  document.querySelectorAll('.barra a').forEach((a) => a.classList.toggle('attiva', a.dataset.tab === scheda));
+  if (inAlto) window.scrollTo(0, 0);
+  if (document.getElementById('q') && cercato) aggiornaCerca();
+  if (p[0] === 'cerca') document.getElementById('q')?.focus();
+}
+
+async function aggiornaCerca() {
+  const esiti = document.getElementById('esiti'), sezioni = document.getElementById('sezioni');
+  if (!esiti) return;
+  const q = cercato;
+  const html = await esitiCerca(q).catch(() => '<p class="vuoto">Ricerca non disponibile.</p>');
+  if (q !== cercato) return;
+  esiti.innerHTML = html;
+  if (sezioni) sezioni.hidden = Boolean(html);
+}
+
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-r]');
+  if (a) { e.preventDefault(); vai(a.dataset.r); return; }
+  const f = e.target.closest('button[data-filtro]');
+  if (f) { filtri.set(rotta.split('/')[0] === 'archivio' ? 'archivio' : rotta.split('/')[1], f.dataset.filtro); disegna(); return; }
+  const v = e.target.closest('button[data-vista]');
+  if (v) { rotta = v.dataset.vista; try { history.replaceState(null, '', '#/' + rotta); } catch { /* vedi sopra */ } disegna(); }
+});
+document.addEventListener('input', (e) => { if (e.target.id === 'q') { cercato = e.target.value; aggiornaCerca(); } });
+window.addEventListener('hashchange', () => {
+  const r = decodeURIComponent((location.hash || '').replace(/^#\/?/, ''));
+  if (r !== rotta) { rotta = r; disegna(true); }
+});
+
+disegna();
+
+// Durante una gara in diretta la pagina si aggiorna da sola ogni mezzo minuto.
+setInterval(async () => {
+  if (document.hidden || cercato) return;
+  const p = rotta.split('/');
+  if (p[0] && p[0] !== 'e') return;
+  const ev = await eventi().catch(() => []);
+  const interessa = p[0] === 'e' ? ev.find((e) => e.id === p[1]) : ev[0];
+  if (interessa && interessa.vivo && inDiretta(interessa.aggiornato)) disegna(false, true);
+}, 30000);
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

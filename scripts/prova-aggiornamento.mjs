@@ -1,0 +1,83 @@
+// Prova il giro di aggiornamento senza toccare internet: una finta federazione serve le bacheche salvate.
+//   node scripts/prova-aggiornamento.mjs archivio
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { aggiorna } from '../lib/aggiornamento.js';
+import { ELENCO } from '../lib/federazione.js';
+
+const radice = process.argv[2] || 'archivio';
+const cartelle = Object.fromEntries(readdirSync(radice, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => [d.name.split('_').pop(), join(radice, d.name)]));
+const base = (seg) => `https://attivita.rollergames.it/corsa/bacheca_virtuale/segretari/${seg}/`;
+
+// --- finta federazione ---
+const inElenco = { 2027: [], 2026: [] };            // bacheche elencate per stagione
+const ritocchi = {};                                // pagine modificate durante la prova
+let richieste = [];
+const leggiFile = (seg, f) => ritocchi[`${seg}/${f}`] ?? readFileSync(f === 'index.php' ? join(cartelle[seg], 'index.html') : join(cartelle[seg], 'pagine', f), 'utf8');
+async function scarica(url, { corpo } = {}) {
+  richieste.push(url + (corpo ? ' ' + corpo : ''));
+  if (url === ELENCO) {
+    const anno = Number(corpo.split('=')[1]);
+    const voci = (inElenco[anno] || []).map((seg) => { const t = leggiFile(seg, 'index.php').match(/<h3><center>([\s\S]*?)<\/center>/)[1]; return `<br><b> ${t} <a href="https://attivita.rollergames.it/media/../corsa/bacheca_virtuale/segretari/${seg}/index.php"><img src="files/fr_dx_blue.gif"></a></b><br>`; });
+    return `<html><body>Risultati corsa ${voci.length ? '<div class="title"> Bacheche virtuali</div>' + voci.join('') : ''}</body></html>`;
+  }
+  const m = url.match(/segretari\/(\d+)\/(?:index\.php|show\.php\?fn=(.+))$/);
+  if (!m) throw new Error('indirizzo inatteso ' + url);
+  return leggiFile(m[1], m[2] ? decodeURIComponent(m[2]) : 'index.php');
+}
+
+// --- magazzino in memoria ---
+const deposito = new Map();
+const magazzino = { leggi: async (k) => (deposito.has(k) ? JSON.parse(deposito.get(k)) : null), scrivi: async (k, v) => { deposito.set(k, JSON.stringify(v)); } };
+
+let guasti = 0;
+const attesi = (cosa, vero) => { console.log(`   ${vero ? 'ok ' : 'NO '} ${cosa}`); if (!vero) guasti++; };
+const T0 = Date.parse('2026-11-29T20:00:00+01:00');
+async function giro(minuti, titolo) {
+  richieste = [];
+  const r = await aggiorna({ magazzino, scarica, adesso: T0 + minuti * 60000 });
+  console.log(`\n+${String(minuti).padStart(2)} min · ${titolo}\n   richieste ${richieste.length} · pagine lette ${r.pagineLette} · gare ${JSON.stringify(r.gareAggiornate)}${r.errori.length ? ' · ERRORI ' + r.errori.join('; ') : ''}`);
+  if (r.errori.length) guasti++;
+  return r;
+}
+
+inElenco[2026] = ['408378'];
+let r = await giro(0, 'Pescara compare nell\'elenco federale');
+attesi('legge il primo lotto di 90 pagine', r.pagineLette === 90);
+r = await giro(1, 'continua');
+r = await giro(2, 'continua');
+const ev = await magazzino.leggi('dati/evento-2026-11-28-pescara-408378');
+const statico = JSON.parse(readFileSync('sito/dati/evento-2026-11-28-pescara-408378.json', 'utf8'));
+attesi('dopo tre giri ha tutte le 241 pagine', r.gareAggiornate[0]?.daLeggere === 0);
+attesi('i dati sono identici a quelli costruiti dall\'archivio', JSON.stringify(ev) === JSON.stringify(statico));
+
+r = await giro(3, 'gara ancora "calda", nessuna novità');
+attesi('guarda solo l\'indice, nessuna pagina', richieste.length === 1 && r.pagineLette === 0);
+
+// una stampa nuova: cambia l'ora nell'indice, stella sulla pagina, risultato corretto
+const indice = leggiFile('408378', 'index.php');
+ritocchi['408378/index.php'] = indice.replaceAll('Aggiornamento del 29/11/26 19:59', 'Aggiornamento del 29/11/26 20:04').replace('<a href="show.php?fn=1_2_R.htm">FINALE - risultati</a> ', '<a href="show.php?fn=1_2_R.htm">FINALE - risultati</a> <img src="star.gif">');
+ritocchi['408378/1_2_R.htm'] = leggiFile('408378', '1_2_R.htm').replace('40.926', '40.900');
+r = await giro(5, 'esce una stampa corretta (finale Seniores F 500 m)');
+const dopo = await magazzino.leggi('dati/evento-2026-11-28-pescara-408378');
+const finale = dopo.gare.find((g) => g.numero === 1).turni[1].risultati[0].righe[0];
+attesi('rilegge solo le 4 pagine con la stella (3 già segnate dalla bacheca + quella nuova)', r.pagineLette === 4);
+attesi('il tempo corretto è arrivato nei dati (40.900)', finale.ms === 40900);
+attesi('l\'ora di aggiornamento è quella nuova', dopo.aggiornato === '2026-11-29T20:04');
+
+inElenco[2027] = ['173602'];
+r = await giro(10, 'compare una seconda bacheca (Imola)');
+const eventi = await magazzino.leggi('dati/eventi');
+const atleti = await magazzino.leggi('dati/atleti');
+attesi('le gare salvate sono due', eventi.length === 2 && eventi[0].id.includes('pescara'));
+attesi('gli atleti in archivio sono 743', atleti.length === 743);
+attesi('chi ha corso in tutte e due le gare le ha entrambe', atleti.some((a) => a[6].length === 2));
+
+r = await giro(41, 'rilettura completa di sicurezza dopo mezz\'ora');
+attesi('rimette in coda tutta la gara cambiata', r.pagineLette === 90);
+await giro(42, 'continua'); r = await giro(43, 'continua');
+r = await giro(120, 'due ore dopo, gare finite');
+attesi('a gare finite legge solo l\'elenco federale (2 richieste)', richieste.length === 2 && r.pagineLette === 0);
+
+console.log(guasti ? `\nDa sistemare: ${guasti}` : '\nIl giro di aggiornamento si comporta come previsto.');
+process.exit(guasti ? 1 : 0);

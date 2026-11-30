@@ -1,0 +1,26 @@
+// Disegna ogni schermata senza browser e controlla che non escano valori vuoti o errori.
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+
+const rotte = process.argv.slice(2);
+let n = 0, guasti = 0;
+for (const rotta of rotte) {
+  const el = { innerHTML: '', hidden: false, focus() {}, classList: { toggle() {} }, dataset: {}, querySelector: () => null, querySelectorAll: () => [] };
+  globalThis.matchMedia = () => ({ matches: true });
+  const esiti = { innerHTML: '', hidden: false };
+  globalThis.document = { getElementById: (id) => (id === 'app' ? el : id === 'esiti' ? esiti : null), querySelectorAll: () => [], addEventListener() {} };
+  globalThis.window = { addEventListener() {}, scrollTo() {} };
+  globalThis.location = { hash: '#/' + rotta };
+  globalThis.history = { replaceState() {} };
+  globalThis.fetch = async (u) => { try { const t = readFileSync(resolve('sito', u), 'utf8'); return { ok: true, status: 200, json: async () => JSON.parse(t) }; } catch { return { ok: false, status: 404 }; } };
+  await import(pathToFileURL(resolve('sito/app.js')).href + '?n=' + n++);
+  await new Promise((r) => setTimeout(r, 150));
+  const html = el.innerHTML;
+  const testo = html.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const brutti = (html.match(/undefined|NaN|\[object|>null<|Non riesco/g) || []);
+  if (brutti.length || !testo) guasti++;
+  console.log(`\n#/${rotta}  (${html.length} caratteri)${brutti.length ? '  ATTENZIONE: ' + [...new Set(brutti)].join(', ') : ''}\n  ${testo.slice(0, 420)}`);
+}
+console.log(guasti ? `\nSchermate con problemi: ${guasti}` : '\nTutte le schermate disegnate senza problemi.');
+process.exit(guasti ? 1 : 0);

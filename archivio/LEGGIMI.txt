@@ -1,0 +1,23 @@
+ARCHIVIO BACHECHE VIRTUALI - pattinaggio corsa
+Copia letta il 30/11/2026 alle 15:36 (ora italiana) da attivita.rollergames.it
+
+Contenuto
+- 2026-11-28_pescara_408378/  4° Trofeo Nazionale Città di Pescara, 28-29/11/26
+    ultimo aggiornamento bacheca: 29/11/26 19:59
+    241 pagine: 92 ordini di partenza, 92 risultati di turno, 57 classifiche
+- 2026-11-08_imola_173602/    49° Gran Premio Indoor Città di Imola, 08/11/26
+    ultimo aggiornamento bacheca: 08/11/26 15:11
+    80 pagine: 31 ordini di partenza, 24 risultati di turno, 25 classifiche
+
+In ogni cartella
+- index.html      la pagina principale della bacheca (programma e indice)
+- pagine/         una pagina per file, col nome originale:
+    N_T_P.htm     ordine di partenza (N = specialità, T = turno)
+    N_T_R.htm     risultati del turno, batteria per batteria
+    XXX_N.htm     classifica finale di categoria (es. SEF = Seniores F)
+    cl_societa.htm classifica per società
+
+manifest.json riassume origine, data di lettura e numero di pagine.
+
+Le pagine sono salvate così come le serve il sito, senza modifiche.
+Serviranno come primi dati dello storico e come prova per il lettore dell'app.

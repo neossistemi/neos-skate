@@ -1,1 +1,14 @@
-{"name":"neos-skate","version":"2.0.0","type":"module","dependencies":{"cheerio":"1.0.0"},"engines":{"node":">=20"}}
+{
+  "name": "neos-skate",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prova": "node scripts/prova-lettore.mjs archivio && node scripts/prova-aggiornamento.mjs archivio",
+    "dati": "node scripts/costruisci-dati.mjs archivio sito/dati"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  },
+  "engines": { "node": ">=20" }
+}
