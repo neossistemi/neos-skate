@@ -128,7 +128,34 @@ const inDiretta = (iso) => { if (!iso) return false; const ora = new Date(new Da
 const freccia = '<svg class="freccia" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
 const lente = '<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
 const link = (rotta, classe, dentro) => `<a href="#/${esc(rotta)}" data-r="${esc(rotta)}" class="${classe}">${dentro}</a>`;
-const indietro = (rotta, testo) => link(rotta, 'indietro', `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>${esc(testo)}`);
+const indietro = (rotta, testo) => link(rotta, 'indietro', `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg><span>${esc(testo)}</span>`);
+// Il bottone "Indietro" riporta alla schermata da cui si è arrivati; se non ce n'è una (pagina aperta da un link), a quella indicata.
+const torna = (rotta) => `<button type="button" class="torna" data-torna="${esc(rotta)}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Indietro</button>`;
+// In una gara a tempo (più della metà dei classificati ha un tempo) un tempo mancante va detto, non lasciato vuoto.
+const aTempo = (righe) => { const c = righe.filter((r) => r.pos != null); return c.length > 1 && c.filter((r) => r.ms != null).length * 2 > c.length; };
+const SENZA_TEMPO = '<b class="spento">—</b><small>tempo non pubblicato</small>';
+// Nella classifica finale la bacheca scrive nella stessa colonna punti, esiti ("ELIM", "NP"...) e punteggi con penalità.
+const ESITO_SCRITTO = [[/^n\.?\s?p/i, 'Non partito'], [/^el.*t\.?\s?p/i, 'Eliminato T.P.'], [/^el/i, 'Eliminato'], [/^dop/i, 'Doppiato'], [/^(squal|sq)/i, 'Squalificato'], [/^rit/i, 'Ritirato']];
+function valoreScritto(v) {
+  if (typeof v === 'number') return { testo: `${v} pt`, nota: '' };
+  const t = String(v).trim();
+  for (const [re, nome] of ESITO_SCRITTO) if (re.test(t)) return { testo: nome, nota: '', esito: true };
+  const n = t.match(/=\s*([\d.,]+)\s*$/) || t.match(/^([\d.,]+)/);
+  return n ? { testo: `${n[1]} pt`, nota: t === n[1] ? '' : t } : { testo: t, nota: '' };
+}
+// Cosa mostrare a destra di una riga di classifica: { testo, nota, spento }
+function esitoClassifica(g, r, cronometrata) {
+  if (r.ms != null) return { testo: tempo(r.ms), nota: r.valore != null ? valoreScritto(r.valore).testo : '' };
+  if (r.valore != null) return valoreScritto(r.valore);
+  if (r.esito) return { testo: ESITI[r.esito] || r.esito, nota: '', esito: true };
+  if (cronometrata && r.pos != null) return { testo: '—', nota: 'tempo non pubblicato', prima: tempoPrima(g, r.k), spento: true };
+  return { testo: '', nota: '' };
+}
+function tempoPrima(g, k) {
+  if (!k) return '';
+  for (const t of [...g.turni].reverse()) for (const b of t.risultati || []) { const r = b.righe.find((x) => x.k === k && x.ms != null); if (r) return `${turno(t).toLowerCase()} ${tempo(r.ms)}`; }
+  return '';
+}
 const etichetta = (t, lato = '') => `<div class="etichetta">${esc(t)}${lato ? `<span>${esc(lato)}</span>` : ''}</div>`;
 const campoCerca = (q = '') => `<div class="cerca">${lente}<label for="q" hidden>Cerca</label><input id="q" type="search" autocomplete="off" placeholder="Cerca atleta, società o gara" value="${esc(q)}"></div>`;
 
@@ -257,7 +284,7 @@ async function riempiPalco(palco) {
   palco.innerHTML = primi.map(({ g, p }) => link(`e/${id}/g/${g.chiave}/c`, 'podio', `
     <div class="alto"><span class="segno">${esc(categoria(g.categoria, g.sesso))}</span><span>${esc(g.specialita)}</span></div>
     <strong>${esc(p.atleta ? nomeProprio(p.atleta) : p.societa)}</strong>
-    <div class="basso"><span>${esc(p.atleta ? p.societa : '')}</span><b>${esc(p.ms != null ? tempo(p.ms) : p.valore != null ? p.valore + ' pt' : '')}</b></div>`)).join('');
+    <div class="basso"><span>${esc(p.atleta ? p.societa : '')}</span><b>${esc(p.ms != null ? tempo(p.ms) : typeof p.valore === 'number' ? p.valore + ' pt' : '')}</b></div>`)).join('');
   if (fermo()) return;
   let toccata = false;
   const ferma = () => { toccata = true; };
@@ -350,7 +377,7 @@ async function vistaEvento(id) {
   const soc = ev.societa?.classifica || [];
   return `
     <header class="testata">
-      <div class="riga-alta">${indietro('', 'Gare')}${ev.aggiornato ? `<span class="pillola">Agg. ${quando(ev.aggiornato)}</span>` : ''}</div>
+      <div class="riga-alta">${indietro('', 'Gare')}<span class="destra">${ev.aggiornato ? `<span class="pillola">Agg. ${quando(ev.aggiornato)}</span>` : ''}${torna('')}</span></div>
       <h1>${esc(titolo(e.nome))}</h1>
       <div class="sotto">${esc(nomeProprio(e.luogo))} · ${periodo(e.dal, e.al)}${e.organizzatore ? ' · ' + esc(e.organizzatore) : ''}</div>
     </header>
@@ -371,7 +398,7 @@ async function vistaSocietaEvento(id) {
   const ev = await evento(id);
   const soc = ev.societa?.classifica || [];
   return `
-    <header class="testata"><div class="riga-alta">${indietro(`e/${id}`, titolo(ev.evento.nome))}</div><h1>Classifica per società</h1><div class="sotto">${soc.length} società · valore ufficioso</div></header>
+    <header class="testata"><div class="riga-alta">${indietro(`e/${id}`, titolo(ev.evento.nome))}${torna(`e/${id}`)}</div><h1>Classifica per società</h1><div class="sotto">${soc.length} società · valore ufficioso</div></header>
     <div class="lista">${soc.map((s) => link(`s/${s.codiceSocieta}`, 'voce', `<span class="num${s.pos === 1 ? ' primo' : ''}">${s.pos}</span><div class="corpo"><div class="nome">${esc(s.societa)}</div><div class="info">${esc(Object.entries(s.perCategoria || {}).map(([c, p]) => `${c} ${p}`).join(' · '))}</div></div><div class="lato"><b>${s.punti}</b></div>`)).join('')}</div>`;
 }
 
@@ -395,27 +422,38 @@ async function vistaGara(id, chiave, vista) {
   const attiva = (s) => s.v === vista || (s.n != null && vista.slice(1) === String(s.n) && vista !== 'c');
   let corpo = '';
   if (vista === 'c') {
-    corpo = `<div class="lista">${(g.classifica || []).map((r) => rigaAtleta(r, r.pos, `<b>${esc(r.ms != null ? tempo(r.ms) : r.valore != null ? r.valore + ' pt' : (ESITI[r.esito] || ''))}</b>${r.ms != null && r.valore != null ? `<small>${esc(r.valore)}</small>` : ''}`)).join('')}</div>
+    const cronometrata = aTempo(g.classifica || []);
+    const lato = (r) => { const x = esitoClassifica(g, r, cronometrata); return `<b${x.spento ? ' class="spento"' : ''}>${esc(x.testo)}</b>${x.nota ? `<small>${esc(x.nota)}</small>` : ''}${x.prima ? `<small>${esc(x.prima)}</small>` : ''}`; };
+    corpo = `<div class="lista">${(g.classifica || []).map((r) => rigaAtleta(r, r.pos, lato(r))).join('')}</div>
       ${(g.noteClassifica || []).filter((n) => n.testo).map((n) => `<div class="nota">${esc(n.testo)}</div>`).join('')}`;
   } else {
     const t = g.turni.find((x) => String(x.n) === vista.slice(1));
     const partenza = vista[0] === 'p';
     const batterie = (partenza ? t?.partenza : t?.risultati) || [];
+    const cronometrato = !partenza && aTempo(batterie.flatMap((b) => b.righe));
     const scambio = t?.partenza && t?.risultati ? link(`${base}/${partenza ? 't' : 'p'}${t.n}`, 'indietro', partenza ? 'Vedi i risultati' : 'Vedi l\'ordine di partenza') : '';
     const regola = t?.regola?.testo ? `<div class="avviso"><span class="q">Q</span><div>${esc(t.regola.testo)}.${!partenza && t.qualificazione ? (t.qualificazione.metodo === 'calcolato' ? ' Calcolato dall\'app: la bacheca qui non lo segna.' : ' Segnato dalla bacheca.') : ''}</div></div>` : '';
     corpo = regola + batterie.map((b) => `
       ${etichetta(b.n ? `Batteria ${b.n}` : partenza ? 'Ordine di partenza' : 'Risultati', partenza ? `${b.righe.length} al via` : b.tempoGara ? `tempo di gara ${b.tempoGara}` : '')}
-      <div class="lista">${b.righe.map((r) => partenza ? rigaAtleta(r, '', '') : rigaAtleta(r, r.pos, `<b class="${r.qualificato ? 'verde' : ''}">${esc(prestazione(r))}</b>${r.punteggio != null ? `<small>${esc(r.punteggio)}</small>` : ''}`, r.qualificato ? '<span class="q">Q</span>' : '')).join('')}</div>
+      <div class="lista">${b.righe.map((r) => partenza ? rigaAtleta(r, '', '') : rigaAtleta(r, r.pos, cronometrato && r.pos != null && !prestazione(r) ? SENZA_TEMPO : `<b class="${r.qualificato ? 'verde' : ''}">${esc(prestazione(r))}</b>${r.punteggio != null ? `<small>${esc(r.punteggio)}</small>` : ''}`, r.qualificato ? '<span class="q">Q</span>' : '')).join('')}</div>
       ${(b.note || []).filter((n) => n.testo).map((n) => `<div class="nota">${esc(nomeProprio(n.testo).replace(/ N\. /, ' n. '))}</div>`).join('')}`).join('') + scambio;
     if (!batterie.length) corpo = '<p class="vuoto">Non ancora pubblicato.</p>' + scambio;
   }
   return `
     <header class="testata">
-      <div class="riga-alta">${indietro(`e/${id}`, titolo(ev.evento.nome))}</div>
+      <div class="riga-alta">${indietro(`e/${id}`, titolo(ev.evento.nome))}${torna(`e/${id}`)}</div>
       <h1>${esc(categoria(g.categoria, g.sesso))} · ${esc(g.specialita)}</h1>
     </header>
     <div class="schede" role="tablist">${schede.map((s) => `<button type="button" role="tab" data-vista="${base}/${s.v}" aria-selected="${attiva(s)}">${esc(s.nome)}</button>`).join('')}</div>
     ${corpo}`;
+}
+
+function latoAtleta(g, cl) {
+  if (!cl) return '';
+  const x = esitoClassifica(g, cl, aTempo(g.classifica || []));
+  if (cl.pos == null) return `<b class="spento">${esc(x.testo || '–')}</b>`;
+  const sotto = [x.spento ? x.nota : x.testo, `su ${classificati(g)}`].filter(Boolean).join(' · ');
+  return `<b>${ordinale(cl.pos, g.sesso)}</b><small>${esc(sotto)}</small>`;
 }
 
 async function vistaAtleta(k) {
@@ -440,7 +478,7 @@ async function vistaAtleta(k) {
       const passi = turni.map(({ t, b, r }) => `${turno(t)} ${prestazione(r) || '–'}${r.pos != null && t.risultati.length > 1 ? ` (${ordinale(r.pos, g.sesso)} batt. ${b.n})` : ''}`).join(' · ');
       righe.push(link(`e/${ev.id}/g/${g.chiave}`, 'voce', `
         <div class="corpo"><div class="nome">${esc(g.specialita)}</div><div class="info">${esc(passi || (alVia ? 'Iscritto' : ''))}</div></div>
-        <div class="lato"><b>${cl ? ordinale(cl.pos, g.sesso) : ''}</b><small>${cl ? esc(cl.ms != null ? tempo(cl.ms) : cl.valore != null ? cl.valore + ' pt' : '') + (g.classifica ? ` · su ${classificati(g)}` : '') : ''}</small></div>`));
+        <div class="lato">${latoAtleta(g, cl)}</div>`));
     }
     if (righe.length) gruppi.push(link(`e/${ev.id}`, 'etichetta', `${esc(nomeProprio(elenco[i].luogo))} · ${periodo(elenco[i].dal, elenco[i].al)}<span>vedi la gara</span>`) + `<div class="lista">${righe.join('')}</div>`);
   });
@@ -454,7 +492,7 @@ async function vistaAtleta(k) {
   });
   return `
     <header class="testata">
-      <div class="riga-alta">${indietro('cerca', 'Cerca')}</div>
+      <div class="riga-alta">${indietro('cerca', 'Cerca')}${torna('cerca')}</div>
       <h1>${esc(nomeProprio(a.nome))}</h1>
       <div class="sotto">${esc(nomeProprio(a.categorie))} · ${link(`s/${a.codice}`, 'verde', esc(a.societa) + (a.provincia ? ` (${esc(a.provincia)})` : ''))}</div>
     </header>
@@ -475,7 +513,7 @@ async function vistaSocieta(codice) {
     return link(`e/${ev.id}/societa`, 'voce', `<span class="giorno passato">${periodo(elenco[i].dal, elenco[i].al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(elenco[i].nome))}</div><div class="info">${esc(nomeProprio(elenco[i].luogo))}</div></div><div class="lato"><b>${s ? `${s.pos}ª su ${cl.length}` : '–'}</b><small>${s ? s.punti + ' punti' : ''}</small></div>`);
   });
   return `
-    <header class="testata"><div class="riga-alta">${indietro('cerca', 'Cerca')}</div><h1>${esc(tutti[0].societa)}</h1><div class="sotto">${tutti[0].provincia ? esc(tutti[0].provincia) + ' · ' : ''}codice ${esc(codice)} · ${tutti.length} atleti in archivio</div></header>
+    <header class="testata"><div class="riga-alta">${indietro('cerca', 'Cerca')}${torna('cerca')}</div><h1>${esc(tutti[0].societa)}</h1><div class="sotto">${tutti[0].provincia ? esc(tutti[0].provincia) + ' · ' : ''}codice ${esc(codice)} · ${tutti.length} atleti in archivio</div></header>
     ${etichetta('Classifiche società')}<div class="lista">${piazzamenti.join('')}</div>
     ${etichetta('Atleti', String(tutti.length))}<div class="lista">${tutti.map((a) => link(`a/${a.k}`, 'voce', `<div class="corpo"><div class="nome">${esc(nomeProprio(a.nome))}</div><div class="info">${esc(nomeProprio(a.categorie))}</div></div>${freccia}`)).join('')}</div>`;
 }
@@ -492,7 +530,7 @@ async function vistaCalendario() {
     return salvata ? link(`e/${salvata.id}`, 'voce', dentro) : `<div class="voce">${dentro}</div>`;
   };
   return `
-    <header class="testata"><div class="riga-alta">${indietro('', 'Gare')}</div><h1>Calendario</h1><div class="sotto">Stagione ${stagioneDi()} · ${future.length} gare in programma</div></header>
+    <header class="testata"><div class="riga-alta">${indietro('', 'Gare')}${torna('')}</div><h1>Calendario</h1><div class="sotto">Stagione ${stagioneDi()} · ${future.length} gare in programma</div></header>
     ${[...perMese].map(([m, gare]) => etichetta(`${MESI[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`, `${gare.length} ${gare.length === 1 ? 'gara' : 'gare'}`) + `<div class="lista">${gare.map((c) => voce(c, false)).join('')}</div>`).join('') || '<p class="vuoto">Nessuna gara in programma.</p>'}
     ${passate.length ? etichetta('Già disputate', String(passate.length)) + `<div class="lista">${passate.map((c) => voce(c, true)).join('')}</div>` : ''}
     <p class="piccolo">Dal calendario gare e dal calendario eventi della federazione, riletti una volta al giorno.</p>`;
@@ -513,7 +551,9 @@ async function vistaArchivio() {
 let rotta = decodeURIComponent((location.hash || '').replace(/^#\/?/, ''));
 let giro = 0;
 
+const storia = [];
 function vai(nuova) {
+  if (nuova !== rotta) storia.push(rotta);
   rotta = nuova;
   try { const h = '#/' + nuova; if (location.hash !== h) location.hash = h; } catch { /* in anteprima l'indirizzo può non cambiare */ }
   disegna(true);
@@ -562,6 +602,14 @@ async function aggiornaCerca() {
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[data-r]');
   if (a) { e.preventDefault(); vai(a.dataset.r); return; }
+  const b = e.target.closest('button[data-torna]');
+  if (b) {
+    if (!storia.length) { vai(b.dataset.torna); storia.length = 0; return; }
+    const prima = rotta, meta = storia[storia.length - 1];
+    try { history.back(); } catch { /* in anteprima la cronologia può mancare */ }
+    setTimeout(() => { if (rotta === prima) { storia.pop(); rotta = meta; try { history.replaceState(null, '', '#/' + meta); } catch { /* vedi sopra */ } disegna(true); } }, 350);
+    return;
+  }
   const f = e.target.closest('button[data-filtro]');
   if (f) { filtri.set(rotta.split('/')[0] === 'archivio' ? 'archivio' : rotta.split('/')[1], f.dataset.filtro); disegna(); return; }
   const v = e.target.closest('button[data-vista]');
@@ -570,7 +618,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => { if (e.target.id === 'q') { cercato = e.target.value; aggiornaCerca(); } });
 window.addEventListener('hashchange', () => {
   const r = decodeURIComponent((location.hash || '').replace(/^#\/?/, ''));
-  if (r !== rotta) { rotta = r; disegna(true); }
+  if (r !== rotta) { if (storia[storia.length - 1] === r) storia.pop(); else storia.push(rotta); rotta = r; disegna(true); }
 });
 
 disegna();
