@@ -342,6 +342,73 @@ async function esitiCerca(q) {
     ${gare.length ? etichetta('Gare', String(gare.length)) + gare.map((e) => cartaEvento(e)).join('') : ''}`;
 }
 
+// ---------- programma della giornata ----------
+// La segreteria lo scrive a mano in cima alla bacheca, ognuna a modo suo: l'app lo collega alle gare dove riesce, e dove non riesce lo mostra com'è.
+const paroleDi = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/(\d)\.(\d{3})(?!\d)/g, '$1$2').replace(/(\d)([a-z])/g, '$1 $2').replace(/[.\-()',:]/g, ' ').replace(/\bfemm\w*/g, 'f').replace(/\bmasch\w*/g, 'm').split(/\s+/).filter(Boolean);
+const TURNI_SCRITTI = [[/^qualif/, 'QUALIFICAZIONE'], [/^semif/, 'SEMIFINALE'], [/^final/, 'FINALE'], [/^quart/, 'QUARTI']];
+const turnoScritto = (w) => { for (const [re, nome] of TURNI_SCRITTI) if (re.test(w)) return nome; return null; };
+function leggiProgramma(ev) {
+  const gare = ev.gare.map((g) => ({ g, cat: [...paroleDi(g.categoria), ...(g.sesso ? [g.sesso.toLowerCase()] : [])], spec: paroleDi(g.specialita) }));
+  const cifre = (a) => a.filter((x) => /\d/.test(x)).join(' ');
+  let giorno = null;
+  const righe = (ev.programma || []).map((p) => {
+    if (!p.n) {
+      const d = /programma/i.test(p.testo) && p.testo.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+      if (d) giorno = `${d[3].length === 2 ? '20' + d[3] : d[3]}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}`;
+      return { titolo: p.testo };
+    }
+    const w = paroleDi(p.testo);
+    const batterie = Number((p.testo.match(/(\d+)\s*batt/i) || [])[1]) || null;
+    const stessaCat = gare.filter((x) => x.cat.every((c, i) => w[i] === c));
+    const lungo = Math.max(0, ...stessaCat.map((x) => x.cat.length));
+    const resto = w.slice(lungo);
+    const iT = resto.findIndex((x) => turnoScritto(x));
+    const nomeTurno = iT >= 0 ? turnoScritto(resto[iT]) : null;
+    const spec = (iT >= 0 ? resto.slice(0, iT) : resto).filter((x, i, a) => !(/^batt/.test(x) || (/^\d+$/.test(x) && /^batt/.test(a[i + 1] || ''))));
+    const dentro = (a, b) => a.length > 0 && a.every((x) => b.includes(x));
+    const trovate = stessaCat.filter((x) => x.cat.length === lungo && cifre(x.spec) === cifre(spec) && (dentro(spec, x.spec) || dentro(x.spec, spec)));
+    const g = trovate.length === 1 ? trovate[0].g : (trovate.find((x) => x.spec.join(' ') === spec.join(' ')) || {}).g;
+    if (!g) {
+      // gara che la bacheca non pubblica (o scritta in un modo che non riconosco): resta il testo della segreteria
+      const m = p.testo.match(/^(.+?)\s+(F|M|FEMM\w*\.?|MASCH\w*\.?)\s+(.*)$/i);
+      const coda = m ? m[3].replace(/\s*[-–]?\s*\(?\b(QUALIF|SEMIF|FINAL|QUART)\w*\.?.*$/i, '').replace(/[\s\-–]+$/, '') : '';
+      return { n: p.n, nome: m ? `${categoria(m[1], m[2][0].toUpperCase())} · ${coda || m[3]}` : p.testo, info: [nomeTurno ? TURNO[nomeTurno] : '', batterie ? `${batterie} ${batterie === 1 ? 'batteria' : 'batterie'}` : ''].filter(Boolean).join(' · '), stato: 'ignoto' };
+    }
+    const t = (nomeTurno && g.turni.find((x) => (x.nome || '').toUpperCase().startsWith(nomeTurno.slice(0, 5)))) || (g.turni.length === 1 || !nomeTurno ? g.turni[g.turni.length - 1] : null);
+    const stato = t?.risultati ? 'fatto' : t?.partenza ? 'partenza' : 'attesa';
+    const rotta = `e/${ev.id}/g/${g.chiave}` + (t?.risultati ? `/t${t.n}` : t?.partenza ? `/p${t.n}` : '');
+    return { n: p.n, nome: `${categoria(g.categoria, g.sesso)} · ${g.specialita}`, info: [t?.nome ? turno(t) : nomeTurno ? TURNO[nomeTurno] : '', batterie ? `${batterie} ${batterie === 1 ? 'batteria' : 'batterie'}` : ''].filter(Boolean).join(' · '), stato, rotta };
+  });
+  const numerate = righe.filter((r) => r.n);
+  const ultimaFatta = numerate.map((r) => r.stato).lastIndexOf('fatto');
+  numerate.forEach((r, i) => { if (i < ultimaFatta && r.stato !== 'fatto') r.passata = true; });
+  return { righe, numerate, giorno, prossime: numerate.slice(ultimaFatta + 1), fatte: numerate.filter((r) => r.stato === 'fatto').length };
+}
+const SPUNTA = '<svg class="spunta" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+function rigaProgramma(r, ora = false) {
+  if (r.titolo) return `<div class="prog-titolo">${esc(r.titolo)}</div>`;
+  const lato = r.stato === 'fatto' ? `<span class="fatto">${SPUNTA}Risultati</span>` : r.stato === 'partenza' ? '<span class="pillola">Partenza</span>' : '';
+  const dentro = `<span class="num">${r.n}</span><div class="corpo"><div class="nome">${esc(r.nome)}</div>${r.info ? `<div class="info">${esc(r.info)}</div>` : ''}</div>${lato}${r.rotta ? freccia : ''}`;
+  const classe = `voce prog${ora ? ' ora' : ''}${r.stato === 'fatto' || r.passata ? ' passata' : ''}`;
+  return r.rotta ? link(r.rotta, classe, dentro) : `<div class="${classe}">${dentro}</div>`;
+}
+const programmaAperto = new Set();
+function programmaEvento(ev, inGara) {
+  if (!ev.programma?.length) return { sopra: '', sotto: '' };
+  const pr = leggiProgramma(ev);
+  if (!pr.numerate.length) return { sopra: '', sotto: '' };
+  const diOggi = inGara && (!pr.giorno || pr.giorno === oggi());
+  const giorno = pr.giorno ? gm(pr.giorno) : '';
+  const tutto = `<details data-programma="${esc(ev.id)}"${programmaAperto.has(ev.id) ? ' open' : ''}><summary>Tutto il programma${giorno ? ` del ${giorno}` : ''}<span>${pr.fatte ? `${pr.fatte} su ${pr.numerate.length} con risultati` : `${pr.numerate.length} gare`}</span></summary><div class="lista">${pr.righe.map((r) => rigaProgramma(r, diOggi && r === pr.prossime[0])).join('')}</div></details>`;
+  if (!diOggi) return { sopra: '', sotto: tutto };
+  const [adesso, ...poi] = pr.prossime;
+  const sopra = adesso
+    ? `<section class="in-pista"><div class="etichetta"><b><i class="punto"></i>Ora in pista</b><span>stimato dall'ultimo risultato</span></div><div class="lista">${rigaProgramma(adesso, true)}</div>
+      ${poi.length ? `<div class="etichetta">A seguire</div><div class="lista">${poi.slice(0, 3).map((r) => rigaProgramma(r)).join('')}</div>` : ''}</section>`
+    : `<div class="avviso"><span class="q">Fine</span><div>Programma di oggi completato: tutte le gare hanno i risultati.</div></div>`;
+  return { sopra: sopra + tutto, sotto: '' };
+}
+
 async function vistaEvento(id) {
   const [ev, elenco] = await Promise.all([evento(id), eventi().catch(() => [])]);
   const e = ev.evento;
@@ -375,6 +442,8 @@ async function vistaEvento(id) {
     return g.turni.some((t) => t.partenza) ? 'Ordine di partenza' : 'In programma';
   };
   const soc = ev.societa?.classifica || [];
+  const inGara = inDiretta(ev.aggiornato) || (e.dal && oggi() >= e.dal && oggi() <= (e.al || e.dal));
+  const programma = scelta ? { sopra: '', sotto: '' } : programmaEvento(ev, inGara);
   return `
     <header class="testata">
       <div class="riga-alta">${indietro('', 'Gare')}<span class="destra">${ev.aggiornato ? `<span class="pillola">Agg. ${quando(ev.aggiornato)}</span>` : ''}${torna('')}</span></div>
@@ -382,6 +451,7 @@ async function vistaEvento(id) {
       <div class="sotto">${esc(nomeProprio(e.luogo))} · ${periodo(e.dal, e.al)}${e.organizzatore ? ' · ' + esc(e.organizzatore) : ''}</div>
     </header>
     ${mancano ? `<div class="avviso"><span class="nuovo">Lettura in corso</span><div>Mancano ancora ${mancano} pagine: tra un paio di minuti la gara sarà completa.</div></div>` : ''}
+    ${programma.sopra}
     <div class="filtri" role="group" aria-label="Categoria">
       <button type="button" data-filtro="" aria-pressed="${!scelta}">Tutte</button>
       ${cats.map((c) => `<button type="button" data-filtro="${esc(c)}" aria-pressed="${scelta === c}">${esc(nomeProprio(c))}</button>`).join('')}
@@ -391,7 +461,7 @@ async function vistaEvento(id) {
       <div class="corpo"><div class="nome">${esc(g.specialita)}</div><div class="info">${esc(stato(g))}</div></div>${freccia}`)).join('')}</div>`).join('')}
     ${soc.length && !scelta ? etichetta('Classifica società', `${soc.length} società`) + `<div class="lista">${soc.slice(0, 5).map((s) => link(`s/${s.codiceSocieta}`, 'voce', `<span class="num${s.pos === 1 ? ' primo' : ''}">${s.pos}</span><div class="corpo"><div class="nome">${esc(s.societa)}</div></div><div class="lato"><b>${s.punti}</b></div>`)).join('')}</div>${link(`e/${id}/societa`, 'indietro', 'Tutta la classifica')}` : ''}
     <p class="piccolo" id="controllo"></p>
-    ${ev.programma?.length && !scelta ? `<details><summary>Programma della giornata</summary><div class="programma">${ev.programma.map((p) => `<div>${p.n ? `<span>${p.n}</span>` : ''}${esc(p.testo)}</div>`).join('')}</div></details>` : ''}`;
+    ${programma.sotto}`;
 }
 
 async function vistaSocietaEvento(id) {
@@ -615,6 +685,8 @@ document.addEventListener('click', (e) => {
   const v = e.target.closest('button[data-vista]');
   if (v) { rotta = v.dataset.vista; try { history.replaceState(null, '', '#/' + rotta); } catch { /* vedi sopra */ } disegna(); }
 });
+// il programma aperto resta aperto anche quando la pagina si aggiorna da sola
+document.addEventListener('toggle', (e) => { const d = e.target; if (d?.dataset?.programma) { if (d.open) programmaAperto.add(d.dataset.programma); else programmaAperto.delete(d.dataset.programma); } }, true);
 document.addEventListener('input', (e) => { if (e.target.id === 'q') { cercato = e.target.value; aggiornaCerca(); } });
 window.addEventListener('hashchange', () => {
   const r = decodeURIComponent((location.hash || '').replace(/^#\/?/, ''));
