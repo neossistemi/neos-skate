@@ -1,7 +1,7 @@
 // Tiene sul telefono l'app e gli ultimi dati visti.
 // Regola unica: prima si prova la rete; se non risponde in fretta e c'è una copia salvata, si mostra quella.
-const NOME = 'neos-skate-v4';
-const GUSCIO = ['./', 'index.html', 'app.js', 'stile.css', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'caratteri/inter.woff2', 'caratteri/space-grotesk.woff2'];
+const NOME = 'neos-skate-v5';
+const GUSCIO = ['./', 'index.html', 'app.js', 'stile.css', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'caratteri/inter.woff2', 'caratteri/space-grotesk.woff2'];
 
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(NOME).then((c) => c.addAll(GUSCIO)).catch(() => {})); });
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('neos-skate-') && k !== NOME).map((k) => caches.delete(k)))).then(() => self.clients.claim())));

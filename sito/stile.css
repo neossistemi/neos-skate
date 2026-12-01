@@ -162,3 +162,7 @@ details .programma span { color: var(--tenue); display: inline-block; width: 28p
 .senza-rete { position: sticky; top: 0; z-index: 5; padding: 8px 16px; background: var(--ambra); color: var(--su-ambra); font-size: 13px; font-weight: 600; text-align: center; }
 .senza-rete[hidden] { display: none; }
 .etichetta a.verde { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; min-height: 24px; }
+
+.marca.con-logo { gap: 12px; font-size: 15px; }
+.marca.con-logo::before { content: none; }
+.marca.con-logo img { width: 52px; height: 52px; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45)); }

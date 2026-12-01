@@ -10,6 +10,7 @@ Il sito e il repository attuali non sono stati toccati.
 |---|---|
 | `lib/bacheca.js` | Il lettore: trasforma le pagine della bacheca virtuale FISR/Rollergames in dati ordinati. Nessuna dipendenza. |
 | `scripts/prova-lettore.mjs` | Prova il lettore su tutte le bacheche salvate e fa i controlli incrociati. |
+| `logo/` | Il logo: `logo.py` lo disegna, più le versioni SVG nei tre colori. Le icone dell'app sono in `sito/`. |
 | `archivio/` | Le bacheche salvate così come le serve il sito (Pescara 28-29/11/26, Imola 08/11/26). |
 | `sito/` | L'app: `index.html`, `app.js`, `stile.css` e la cartella `dati/` che l'app legge. È la cartella da pubblicare. |
 | `scripts/costruisci-dati.mjs` | Rigenera `sito/dati/` partendo dall'archivio. |

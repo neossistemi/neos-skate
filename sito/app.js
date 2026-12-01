@@ -156,7 +156,7 @@ async function vistaGare() {
     <section class="eroe">
       <canvas id="pista" aria-hidden="true"></canvas>
       <div class="eroe-testo">
-        <div class="marca">NEOS SKATE</div>
+        <div class="marca con-logo"><img src="icon.svg" alt="" width="52" height="52">NEOS SKATE</div>
         <h1>Pattinaggio corsa</h1>
         <div class="sotto">Gare nazionali e trofei · stagione ${stagioneDi()}</div>
       </div>
