@@ -27,7 +27,7 @@ button, input { font: inherit; color: inherit; }
 
 .guscio { max-width: 560px; min-height: 100%; margin: 0 auto; display: flex; flex-direction: column; }
 main { flex: 1; padding: 16px 16px 24px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.barra { position: sticky; bottom: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); height: 64px; background: #0E1626; border-top: 1px solid var(--linea); }
+.barra { position: sticky; bottom: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); height: 64px; background: #0E1626; border-top: 1px solid var(--linea); }
 .barra a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--tenue); }
 .barra a.attiva { color: var(--verde); }
 .barra svg, .indietro svg, .freccia { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -195,3 +195,20 @@ details summary { list-style: none; }
 .voce.prog .pillola { color: var(--ambra); border-color: rgba(255, 181, 71, 0.4); }
 .spunta { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .prog-titolo { padding: 12px 0 4px; font-size: 12px; color: var(--tenue); }
+
+/* i miei */
+.stella { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 6px; padding: 0 18px 0 14px; border-radius: 999px; background: var(--carta); border: 1px solid var(--linea); color: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.stella svg, .miei .etichetta svg, .avviso .q svg { width: 18px; height: 18px; fill: none; stroke: var(--ambra); stroke-width: 2; stroke-linejoin: round; }
+.stella.accesa { border-color: rgba(255, 181, 71, 0.55); background: rgba(255, 181, 71, 0.12); color: var(--ambra); }
+.stella.accesa svg { fill: var(--ambra); }
+.miei { display: flex; flex-direction: column; gap: 8px; background: var(--carta); border: 1px solid rgba(255, 181, 71, 0.3); border-radius: 14px; padding: 12px 14px; }
+.miei .etichetta { margin-top: 0; }
+.miei .etichetta b { display: inline-flex; align-items: center; gap: 6px; color: var(--ambra); font-weight: 700; }
+.miei .etichetta svg { width: 14px; height: 14px; fill: var(--ambra); }
+.miei .lista + .etichetta { margin-top: 8px; }
+.avviso .q svg { width: 14px; height: 14px; stroke: var(--su-verde); fill: var(--su-verde); display: block; }
+.bottone { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 0 18px; border-radius: 12px; background: var(--verde); color: var(--su-verde); font-weight: 700; }
+.bottone svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+/* avviso di versione nuova */
+.aggiorna { position: sticky; bottom: 64px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 12px 8px; padding: 10px 10px 10px 16px; border-radius: 14px; background: #16233A; border: 1px solid var(--linea-verde); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); font-size: 14px; }
+.aggiorna button { flex: none; min-height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--verde); color: var(--su-verde); font: inherit; font-weight: 700; cursor: pointer; }

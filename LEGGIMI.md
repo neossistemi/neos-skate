@@ -22,6 +22,7 @@ Il sito e il repository attuali non sono stati toccati.
 | `netlify/functions/api.mjs` | Dà all'app i dati salvati: `/api/eventi`, `/api/evento/<id>`, `/api/atleti`, `/api/stato`, `/api/grezzo/<id>`. |
 | `scripts/prova-aggiornamento.mjs` | Simula una gara in corso con una finta federazione e controlla il giro di aggiornamento. |
 | `scripts/salva-archivio.mjs` | Copia in `archivio/` le pagine originali delle gare lette in diretta. |
+| `scripts/versione.mjs` | Lo esegue Netlify a ogni pubblicazione: dà una sigla alla versione, così l'app aperta sui telefoni propone "Aggiorna". Non va eseguito a mano nel progetto. |
 | `.github/workflows/archivio.yml` | Lancia il salvataggio ogni notte su GitHub, senza far ripubblicare il sito. |
 
 ## Come provarlo

@@ -1,6 +1,6 @@
 [build]
   publish = "sito"
-  command = "node scripts/costruisci-dati.mjs archivio sito/dati"
+  command = "node scripts/costruisci-dati.mjs archivio sito/dati && node scripts/versione.mjs sito"
 
 [build.environment]
   NODE_VERSION = "22"
