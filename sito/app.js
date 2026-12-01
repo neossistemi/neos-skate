@@ -469,16 +469,17 @@ function programmaEvento(ev, inGara) {
   if (!ev.programma?.length) return { sopra: '', sotto: '' };
   const pr = leggiProgramma(ev);
   if (!pr.numerate.length) return { sopra: '', sotto: '' };
+  const quante = pr.numerate.length;
   const diOggi = inGara && (!pr.giorno || pr.giorno === oggi());
   const giorno = pr.giorno ? gm(pr.giorno) : '';
   const tutto = `<details data-programma="${esc(ev.id)}"${programmaAperto.has(ev.id) ? ' open' : ''}><summary>Tutto il programma${giorno ? ` del ${giorno}` : ''}<span>${pr.fatte ? `${pr.fatte} su ${pr.numerate.length} con risultati` : `${pr.numerate.length} gare`}</span></summary><div class="lista">${pr.righe.map((r) => rigaProgramma(r, diOggi && r === pr.prossime[0])).join('')}</div></details>`;
-  if (!diOggi) return { sopra: '', sotto: tutto };
+  if (!diOggi) return { sopra: '', sotto: tutto, quante, giorno };
   const [adesso, ...poi] = pr.prossime;
   const sopra = adesso
     ? `<section class="in-pista"><div class="etichetta"><b><i class="punto"></i>Ora in pista</b><span>stimato dall'ultimo risultato</span></div><div class="lista">${rigaProgramma(adesso, true)}</div>
       ${poi.length ? `<div class="etichetta">A seguire</div><div class="lista">${poi.slice(0, 3).map((r) => rigaProgramma(r)).join('')}</div>` : ''}</section>`
     : `<div class="avviso"><span class="q">Fine</span><div>Programma di oggi completato: tutte le gare hanno i risultati.</div></div>`;
-  return { sopra: sopra + tutto, sotto: '' };
+  return { sopra: sopra + tutto, sotto: '', quante, giorno };
 }
 
 async function vistaEvento(id) {
@@ -487,12 +488,13 @@ async function vistaEvento(id) {
   const mancano = elenco.find((x) => x.id === id)?.pagineDaLeggere || 0;
   const cats = [...new Set(ev.gare.map((g) => g.categoria))];
   const scelta = filtri.get(id) || '';
-  const gruppi = new Map();
+  const gruppi = new Map();   // categoria -> (nome con il sesso -> gare): femmine e maschi affiancati
   for (const g of ev.gare) {
     if (scelta && g.categoria !== scelta) continue;
-    const chiave = categoria(g.categoria, g.sesso);
-    if (!gruppi.has(chiave)) gruppi.set(chiave, []);
-    gruppi.get(chiave).push(g);
+    if (!gruppi.has(g.categoria)) gruppi.set(g.categoria, new Map());
+    const sessi = gruppi.get(g.categoria), chiave = categoria(g.categoria, g.sesso);
+    if (!sessi.has(chiave)) sessi.set(chiave, []);
+    sessi.get(chiave).push(g);
   }
   const recenti = (ev.recenti || []).map((f) => {
     if (/^cl_societa/.test(f)) return { nome: 'Classifica per società', info: '', rotta: `e/${id}/societa` };
@@ -513,10 +515,21 @@ async function vistaEvento(id) {
     if (fatto) return `${turno(fatto)}: risultati`;
     return g.turni.some((t) => t.partenza) ? 'Ordine di partenza' : 'In programma';
   };
+  // a destra di ogni gara: il tempo (o i punti) di chi ha vinto, oppure a che punto è la gara
+  const latoGara = (g) => {
+    if (g.primo) { const v = g.primo.ms != null ? tempo(g.primo.ms) : typeof g.primo.valore === 'number' ? `${g.primo.valore} pt` : ''; return v ? `<div class="lato"><b class="verde">${esc(v)}</b></div>` : ''; }
+    if (g.classificati) return '';
+    if (g.turni.some((t) => t.risultati)) return '<span class="stato-gara corso">In corso</span>';
+    return g.turni.some((t) => t.partenza) ? '<span class="stato-gara partenza">Partenza</span>' : '<span class="stato-gara">Da correre</span>';
+  };
   const soc = ev.societa?.classifica || [];
   const inGara = inDiretta(ev.aggiornato) || (e.dal && oggi() >= e.dal && oggi() <= (e.al || e.dal));
   const programma = scelta ? { sopra: '', sotto: '' } : programmaEvento(ev, inGara);
   const miei = scelta ? '' : riquadroMiei(await mieiInEvento(ev).catch(() => null), 5);
+  const scorciatoie = scelta ? '' : [
+    soc.length ? link(`e/${id}/societa`, 'tessera', `<small>Classifica società</small><b>${esc(soc[0].societa)}</b><span>${inGara ? 'in testa' : 'prima'} con ${soc[0].punti} punti · ${soc.length} società</span>`) : '',
+    programma.quante ? `<button type="button" class="tessera" data-apri-programma><small>Programma${programma.giorno ? ` del ${programma.giorno}` : ''}</small><b>${programma.quante} gare in ordine</b><span>${inGara ? 'cosa è stato corso e cosa manca' : 'con i risultati di ogni turno'}</span></button>` : '',
+  ].filter(Boolean).join('');
   return `
     <header class="testata">
       <div class="riga-alta">${indietro('', 'Gare')}<span class="destra">${ev.aggiornato ? `<span class="pillola">Agg. ${quando(ev.aggiornato)}</span>` : ''}${torna('')}</span></div>
@@ -526,13 +539,14 @@ async function vistaEvento(id) {
     ${mancano ? `<div class="avviso"><span class="nuovo">Lettura in corso</span><div>Mancano ancora ${mancano} pagine: tra un paio di minuti la gara sarà completa.</div></div>` : ''}
     ${programma.sopra}
     ${miei}
-    <div class="filtri" role="group" aria-label="Categoria">
+    ${scorciatoie ? `<div class="scorciatoie">${scorciatoie}</div>` : ''}
+    <div class="filtri fissi" role="group" aria-label="Categoria">
       <button type="button" data-filtro="" aria-pressed="${!scelta}">Tutte</button>
       ${cats.map((c) => `<button type="button" data-filtro="${esc(c)}" aria-pressed="${scelta === c}">${esc(nomeProprio(c))}</button>`).join('')}
     </div>
-    ${recenti.length && !scelta ? etichetta('Ultime stampe', inDiretta(ev.aggiornato) ? 'ultimi 5 minuti' : 'alla chiusura della gara') + `<div class="lista">${recenti.map((r) => link(r.rotta, 'voce', `<div class="corpo"><div class="nome">${esc(r.nome)}</div>${r.info ? `<div class="info">${esc(r.info)}</div>` : ''}</div>${inDiretta(ev.aggiornato) ? '<span class="nuovo">Nuovo</span>' : freccia}`)).join('')}</div>` : ''}
-    ${[...gruppi].map(([nome, gare]) => etichetta(nome, `${gare.length} gare`) + `<div class="lista">${gare.map((g) => link(`e/${id}/g/${g.chiave}`, 'voce', `
-      <div class="corpo"><div class="nome">${esc(g.specialita)}</div><div class="info">${esc(stato(g))}</div></div>${freccia}`)).join('')}</div>`).join('')}
+    ${recenti.length && !scelta && inGara ? etichetta('Ultime stampe', inDiretta(ev.aggiornato) ? 'ultimi 5 minuti' : 'le più recenti') + `<div class="lista">${recenti.map((r) => link(r.rotta, 'voce', `<div class="corpo"><div class="nome">${esc(r.nome)}</div>${r.info ? `<div class="info">${esc(r.info)}</div>` : ''}</div>${inDiretta(ev.aggiornato) ? '<span class="nuovo">Nuovo</span>' : freccia}`)).join('')}</div>` : ''}
+    <div class="categorie">${[...gruppi.values()].map((sessi) => `<div class="coppia">${[...sessi].map(([nome, gare]) => `<section class="scheda-cat">${etichetta(nome, `${gare.length} gare`)}<div class="lista">${gare.map((g) => link(`e/${id}/g/${g.chiave}`, 'voce', `
+      <div class="corpo"><div class="nome">${esc(g.specialita)}</div><div class="info">${esc(stato(g))}</div></div>${latoGara(g)}${freccia}`)).join('')}</div></section>`).join('')}</div>`).join('')}</div>
     ${soc.length && !scelta ? etichetta('Classifica società', `${soc.length} società`) + `<div class="lista">${soc.slice(0, 5).map((s) => link(`s/${s.codiceSocieta}`, 'voce', `<span class="num${s.pos === 1 ? ' primo' : ''}">${s.pos}</span><div class="corpo"><div class="nome">${esc(s.societa)}</div></div><div class="lato"><b>${s.punti}</b></div>`)).join('')}</div>${link(`e/${id}/societa`, 'indietro', 'Tutta la classifica')}` : ''}
     <p class="piccolo" id="controllo"></p>
     ${programma.sotto}`;
@@ -757,6 +771,7 @@ document.addEventListener('click', (e) => {
     salvaPreferiti(); disegna(false, true); return;
   }
   if (e.target.closest('#aggiorna button')) { aggiornaApp(); return; }
+  if (e.target.closest('[data-apri-programma]')) { const d = document.querySelector('details[data-programma]'); if (d) { d.open = true; d.scrollIntoView({ behavior: fermo() ? 'auto' : 'smooth', block: 'start' }); } return; }
   const b = e.target.closest('button[data-torna]');
   if (b) {
     if (!storia.length) { vai(b.dataset.torna); storia.length = 0; return; }
