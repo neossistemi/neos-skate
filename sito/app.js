@@ -286,7 +286,7 @@ async function riempiPalco(palco) {
   palco.innerHTML = primi.map(({ g, p }) => link(`e/${id}/g/${g.chiave}/c`, 'podio', `
     <div class="alto"><span class="segno">${esc(categoria(g.categoria, g.sesso))}</span><span>${esc(g.specialita)}</span></div>
     <strong>${esc(p.atleta ? nomeProprio(p.atleta) : p.societa)}</strong>
-    <div class="basso"><span>${esc(p.atleta ? p.societa : '')}</span><b>${esc(p.ms != null ? tempo(p.ms) : typeof p.valore === 'number' ? p.valore + ' pt' : '')}</b></div>`)).join('');
+    <div class="basso"><span>${esc(p.atleta ? p.societa : '')}</span>${p.ms != null ? `<span class="misura"><small>tempo</small><b>${esc(tempo(p.ms))}</b></span>` : typeof p.valore === 'number' ? `<span class="misura"><small>punti</small><b>${esc(p.valore)}</b></span>` : ''}</div>`)).join('');
   if (fermo()) return;
   let toccata = false;
   const ferma = () => { toccata = true; };

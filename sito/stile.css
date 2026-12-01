@@ -144,6 +144,9 @@ details .programma span { color: var(--tenue); display: inline-block; width: 28p
 .podio strong { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
 .podio .basso { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; color: var(--tenue); }
 .podio .basso b { font-family: var(--titoli); font-size: 18px; color: var(--verde); white-space: nowrap; }
+.podio .basso { align-items: flex-end; }
+.podio .misura { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.podio .misura small { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--tenue); }
 .podio.fantasma { background: linear-gradient(100deg, var(--carta) 30%, #1c2942 50%, var(--carta) 70%); background-size: 220% 100%; animation: attesa 1.3s linear infinite; }
 
 .conto { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 14px; background: var(--carta); border: 1px solid var(--linea); }
