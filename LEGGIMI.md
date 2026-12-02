@@ -67,6 +67,8 @@ I tempi si cambiano in `lib/impostazioni.js`. La funzione Netlify parte ogni min
 I giorni di gara vengono dal calendario federale, che l'app rilegge una volta al giorno, e dalle date delle bacheche già viste.
 `lib/calendario.js` è solo la copia di riserva, usata finché il calendario non è stato letto.
 
+I comunicati ufficiali della federazione (pagina "comunicati ufficiali" di fisr.it, dal 2026 in poi) vengono riletti ogni 4 ore, mai mentre l'app sta leggendo una gara. L'app tiene solo numero, titolo, data e collegamento: i PDF si aprono dal sito federale. `sito/dati/comunicati.json` è l'elenco di partenza, usato finché non arriva la prima lettura. Anno di partenza e frequenza sono in `lib/impostazioni.js`.
+
 ## Come si aggiorna da sola
 
 1. A ogni controllo (al massimo ogni 2 minuti durante le gare) legge la sezione "Bacheche virtuali" della pagina federale dei risultati.

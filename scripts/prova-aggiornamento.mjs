@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { aggiorna } from '../lib/aggiornamento.js';
-import { ELENCO, CALENDARIO_FISR, EVENTI_FISR } from '../lib/federazione.js';
+import { ELENCO, CALENDARIO_FISR, EVENTI_FISR, COMUNICATI_FISR } from '../lib/federazione.js';
 
 const radice = process.argv[2] || 'archivio';
 const cartelle = Object.fromEntries(readdirSync(radice, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => [d.name.split('_').pop(), join(radice, d.name)]));
@@ -14,6 +14,10 @@ const inElenco = { 2027: [], 2026: [] };            // bacheche elencate per sta
 const ritocchi = {};                                // pagine modificate durante la prova
 let richieste = [];
 let garaNuova = false;                              // una gara aggiunta più tardi al calendario federale
+let anno2027 = false;                               // la federazione apre l'elenco dei comunicati 2027
+// pagine dei comunicati, con lo stesso HTML del sito federale (Phoca Download)
+const annoComunicati = (href, anno, n) => `<div class="pd-subcategory" data-com="equalizer" data-equalizer-id="comi_nome" data-equalizer-start="m2" data-equalizer-end="none">\n<a href="${href}">${anno}</a> <small>(${n})</small>\n</div>\n`;
+const comunicato = (cat, id, titolo, data) => `<div class="pd-filebox">\n<div class="pd-filenamebox">\n<div class="pd-filename"><div class="pd-document16" style="background: url('https://www.fisr.it/media/com_phocadownload/images/mime/16/icon-pdf.png') 0 center no-repeat;"><div class="pd-float" data-com="equalizer" data-equalizer-id="comi_nome" data-equalizer-start="m2" data-equalizer-end="none"><a class="" href="/corsa/comunicati-ufficiali/category/${cat}.html?download=${id}">${titolo}</a></div></div></div>\n<span>${data}</span>\n</div>\n<div class="pd-buttons"><div class="pd-button-download"><a class="btn btn-success" href="/corsa/comunicati-ufficiali/category/${cat}.html?download=${id}">Download</a></div></div>\n<div class="pd-cb"></div>\n</div>\n`;
 const leggiFile = (seg, f) => ritocchi[`${seg}/${f}`] ?? readFileSync(f === 'index.php' ? join(cartelle[seg], 'index.html') : join(cartelle[seg], 'pagine', f), 'utf8');
 async function scarica(url, { corpo } = {}) {
   richieste.push(url + (corpo ? ' ' + corpo : ''));
@@ -25,6 +29,12 @@ async function scarica(url, { corpo } = {}) {
     const scheda = (g1, m1, g2, m2, t) => `<div class="eve_card"> <div class="data"> <a href="x"> <span class="giorno">${g1}</span> <span class="mese">${m1}</span> </a> </div> <div class="data fine"> <a href="x"> <span class="giorno">${g2}</span> <span class="mese">${m2}</span> </a> </div> <h3> <a href="/corsa/calendario-eventi/event/1.html">${t}</a> </h3> </div>`;
     return url.includes('start=10') ? scheda(18, 'Lug', 25, 'Lug', 'Campionati Europei cat. A/J/S') : scheda(19, 'Feb', 21, 'Feb', 'Campionato Italiano Indoor cat. R') + scheda(26, 'Mag', 29, 'Mag', 'Campionato Italiano pista cat. A/J/S') + '<a href="/corsa/calendario-eventi.html?start=10">2</a>';
   }
+  if (url === COMUNICATI_FISR) return `<div id="phoca-dl-category-box" class="pd-category-view"><div class="pd-category">\n<h3 class="pd-ctitle">Corsa</h3>\n${anno2027 ? annoComunicati('/corsa/comunicati-ufficiali/category/640-2027.html', 2027, 1) : ''}${annoComunicati('/corsa/comunicati-ufficiali/category/601-2026.html', 2026, 3)}${annoComunicati('/corsa/comunicati-ufficiali/category/565-2025.html', 2025, 51)}</div></div>`;
+  if (url === 'https://www.fisr.it/corsa/comunicati-ufficiali/category/601-2026.html') return '<h3 class="pd-ctitle">2026</h3>\n'
+    + comunicato('601-2026', '13665:cu-50-next-generation-stage-tecnico-pattinaggio-corsa-cat-r-r12-elmas-ca-19-dicembre-2026', 'CU 50 NEW GENERATION - STAGE TECNICO PATTINAGGIO CORSA  - CAT- R - R12 - ELMAS (CA) 19 DICEMBRE 2026', '01 Dicembre 2026')
+    + comunicato('601-2026', '13601:cu-47cu-47-caff-centro-nord-italia-cant%C3%B9-co-12-dicembre-2026', 'CU 47 CAFF Centro Nord Italia - Cantù (CO) 12 Dicembre 2026', '18 Novembre 2026')
+    + comunicato('601-2026', '12617:cu-01-campionato-italiano-indoor-cat-r-trofeo-skate-italia-cat-r12', 'CU 01 Campionato Italiano Indoor cat. R - Trofeo Skate Italia Cat.R12 -Pescara 20 -22 febbraio 2026', '09 Gennaio 2026');
+  if (url === 'https://www.fisr.it/corsa/comunicati-ufficiali/category/640-2027.html') return comunicato('640-2027', '13700:cu-01-calendario-2027', 'CU 01 Calendario attività 2027', '04 Gennaio 2027');
   if (url === ELENCO) {
     const anno = Number(corpo.split('=')[1]);
     const voci = (inElenco[anno] || []).map((seg) => { const t = leggiFile(seg, 'index.php').match(/<h3><center>([\s\S]*?)<\/center>/)[1]; return `<br><b> ${t} <a href="https://attivita.rollergames.it/media/../corsa/bacheca_virtuale/segretari/${seg}/index.php"><img src="files/fr_dx_blue.gif"></a></b><br>`; });
@@ -105,6 +115,11 @@ attesi('salta il giro senza fare richieste', r.saltato === true && richieste.len
 r = await giro(LUN + 180, 'tre ore dopo');
 attesi('salta ancora', r.saltato === true && richieste.length === 0);
 r = await giro(LUN + 240, 'quattro ore dopo');
+const com = await magazzino.leggi('dati/comunicati');
+attesi('ha letto i comunicati 2026 della federazione (non gli anni prima)', Object.keys(com?.anni || {}).join() === '2026' && com.anni[2026].length === 3);
+attesi('numero, titolo, data e indirizzo del comunicato sono giusti', com?.anni[2026][0].numero === 50 && com.anni[2026][0].titolo.startsWith('NEW GENERATION - STAGE TECNICO') && com.anni[2026][0].data === '2026-12-01' && com.anni[2026][0].indirizzo === 'https://www.fisr.it/corsa/comunicati-ufficiali/category/601-2026.html?download=13665:cu-50-next-generation-stage-tecnico-pattinaggio-corsa-cat-r-r12-elmas-ca-19-dicembre-2026' && com.anni[2026][1].titolo === 'CAFF Centro Nord Italia - Cantù (CO) 12 Dicembre 2026' && com.anni[2026][2].data === '2026-01-09');
+attesi('li rilegge ogni 4 ore con due sole richieste (elenco degli anni e 2026)', richieste.filter((u) => u.includes('comunicati-ufficiali')).length === 2);
+
 attesi('lavora di nuovo', !r.saltato);
 const SAB = 6 * 24 * 60 - 5 * 60;          // sabato 5/12 alle 15:00
 r = await giro(SAB, 'sabato pomeriggio senza gare note');
@@ -118,6 +133,10 @@ r = await giro(IMOLA, 'giorno di gara in calendario (Imola, 8 dicembre)');
 attesi('nel giorno di gara controlla ogni minuto', !r.saltato && r.modo === 'giorno di gara' && r.ogniMinuti === 1);
 r = await giro(IMOLA + 1, 'un minuto dopo'); attesi('lavora ancora', !r.saltato);
 r = await giro(IMOLA + 16 * 60, 'a mezzanotte'); attesi('di notte torna in riposo', r.modo === 'riposo');
+anno2027 = true;
+r = await giro(IMOLA + 3 * 24 * 60, 'venerdì 11: la federazione apre i comunicati 2027');
+const com27 = await magazzino.leggi('dati/comunicati');
+attesi('il nuovo anno dei comunicati si aggiunge da solo', r.comunicati === 4 && com27.anni[2027]?.[0]?.titolo === 'Calendario attività 2027' && com27.anni[2026].length === 3);
 r = await giro(IMOLA + 4 * 24 * 60 + 60, 'sabato 12 dicembre alle 9: la gara aggiunta dopo');
 attesi('la gara scoperta dal calendario fa partire il controllo al minuto', r.modo === 'giorno di gara' && r.ogniMinuti === 1);
 

@@ -237,3 +237,9 @@ details summary { list-style: none; }
   .coppia { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .coppia > :only-child { grid-column: 1 / -1; }
 }
+
+/* comunicati della federazione */
+.voce.comunicato .giorno { width: 52px; }
+.voce.comunicato[hidden], .mese-comunicati[hidden] { display: none; }
+.mese-comunicati { display: flex; flex-direction: column; gap: 4px; }
+.mese-comunicati .etichetta::first-letter { text-transform: uppercase; }

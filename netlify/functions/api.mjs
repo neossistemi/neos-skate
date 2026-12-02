@@ -29,6 +29,7 @@ export default async (req) => {
     if (percorso === 'eventi') return risposta(req, (await leggi('dati/eventi')) || []);
     if (percorso === 'atleti') return risposta(req, (await leggi('dati/atleti')) || [], { secondi: 120 });
     if (percorso === 'calendario') return risposta(req, (await leggi('dati/calendario')) || [], { secondi: 1800 });
+    if (percorso === 'comunicati') return risposta(req, (await leggi('dati/comunicati')) || { anni: {} }, { secondi: 1800 });
     let m;
     if ((m = percorso.match(/^evento\/([a-z0-9-]+)$/))) {
       const ev = await leggi(`dati/evento-${m[1]}`);
@@ -56,6 +57,7 @@ export default async (req) => {
         ultimoGiro: s.ultimoGiro || null,
         elencoLetto: s.elenco ? new Date(s.elenco).toISOString() : null,
         calendarioLetto: s.calendarioLetto ? new Date(s.calendarioLetto).toISOString() : null,
+        comunicatiLetti: s.comunicatiLetti ? new Date(s.comunicatiLetti).toISOString() : null,
         giorniDiGara: (s.giorniGara || []).length,
         bacheche: Object.entries(s.bacheche || {}).map(([ind, b]) => ({ indirizzo: ind, gara: b.id || null, nome: b.nome || null, aggiornato: b.aggiornato || null, pagineDaLeggere: (b.coda || []).length, controllata: b.controllata ? new Date(b.controllata).toISOString() : null })),
       }, { secondi: 20 });

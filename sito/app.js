@@ -62,6 +62,16 @@ async function gara(id, chiave) {
   }
   return carica(`gara-${id}-${chiave}.json`);
 }
+// Comunicati ufficiali della federazione: un solo elenco, dal più recente. Si tengono solo i collegamenti al sito federale.
+async function comunicati() {
+  const live = await vivo('comunicati', 600000);
+  // finché l'app non li ha letti dal sito federale vale l'elenco salvato nel progetto
+  const c = live && Object.values(live.anni || {}).some((l) => l?.length) ? live : await carica('comunicati.json').catch(() => ({ anni: {} }));
+  const lista = Object.entries(c.anni || {}).flatMap(([anno, l]) => (l || []).map((x) => ({ ...x, anno: Number(anno) })))
+    .filter((x) => x.titolo && String(x.indirizzo).startsWith('https://www.fisr.it/corsa/comunicati-ufficiali/'));
+  lista.sort((a, b) => (a.data === b.data ? (b.numero || 0) - (a.numero || 0) : (a.data || '') < (b.data || '') ? 1 : -1));
+  return lista;
+}
 async function calendario() {
   const live = await vivo('calendario', 600000);
   return Array.isArray(live) && live.length ? live : carica('calendario.json').catch(() => []);
@@ -91,6 +101,22 @@ function nomeProprio(s) {
 function titolo(s) {
   return nomeProprio(s).split(' ').map((p, i) => (i && PICCOLE.has(p.toLowerCase()) ? p.toLowerCase() : /^[ivx]{2,5}$/i.test(p) ? p.toUpperCase() : p)).join(' ')   // numeri romani nei titoli: XIV, VII
     .replace(/^(\d+)[\^°]?\s/, '$1° ');
+}
+// I titoli dei comunicati arrivano scritti in tutti i modi: quelli gridati (o con le maiuscole rovesciate) si riportano a un titolo normale.
+function titoloComunicato(t) {
+  const lettere = t.replace(/[^\p{L}]/gu, '');
+  const grandi = lettere.replace(/[^\p{Lu}]/gu, '').length;
+  if (!(lettere.length && (grandi / lettere.length > 0.6 || /(^|\s)\p{Ll}\p{Lu}{2,}/u.test(t)))) return t;
+  return titolo(t).replace(/\bCat([.\-]?\s)/g, 'cat$1').replace(/(?<![\p{L}])([A-Za-z])((?:\/[A-Za-z0-9]{1,3})+)(?![\p{L}])/gu, (m) => m.toUpperCase()).replace(/\bR12\b/gi, 'R12').replace(/\bCaff\b/g, 'CAFF');
+}
+const MESI_NOMI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+const FUORI = '<svg class="freccia" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M11 7H6v11h11v-5"/></svg>';
+function rigaComunicato(c) {
+  const fresco = c.data && (Date.parse(oggi()) - Date.parse(c.data)) / 86400000 <= 7;
+  return `<a class="voce comunicato" href="${esc(c.indirizzo)}" target="_blank" rel="noopener" data-testo="${esc(`${c.numero ?? ''} ${c.titolo}`.toLowerCase())}">
+    <span class="giorno${fresco ? '' : ' passato'}">${c.data ? gm(c.data) : ''}</span>
+    <div class="corpo"><div class="nome">${esc(titoloComunicato(c.titolo))}</div><div class="info">${c.numero != null ? `Comunicato n. ${c.numero} · ` : ''}PDF</div></div>
+    ${fresco ? '<span class="nuovo">Nuovo</span>' : ''}${FUORI}</a>`;
 }
 const categoria = (c, s) => `${nomeProprio(c)}${s ? ' ' + s : ''}`;
 const ordinale = (pos, sesso) => (pos == null ? '–' : `${pos}${sesso === 'F' ? 'ª' : '°'}`);
@@ -173,7 +199,7 @@ let cercato = '';
 const filtri = new Map();
 
 async function vistaGare() {
-  const [ev, cal] = await Promise.all([eventi(), calendario()]);
+  const [ev, cal, com] = await Promise.all([eventi(), calendario(), comunicati().catch(() => [])]);
   const prossime = cal.filter((c) => c.al >= oggi());
   const [ultima, ...altre] = ev;
   const diretta = ultima && inDiretta(ultima.aggiornato);
@@ -204,6 +230,7 @@ async function vistaGare() {
       ${prossima ? `<div class="etichetta">Prossima gara${link('calendario', 'verde', `vedi tutte e ${prossime.length}`)}</div>` + `<div class="conto"><div class="giorni"><b data-conta="${giorni}">${giorni}</b><span>${giorni === 1 ? 'giorno' : 'giorni'}</span></div><div class="corpo"><div class="nome">${esc(titolo(prossima.nome))}</div><div class="info">${esc(prossima.luogo ? nomeProprio(prossima.luogo) : 'luogo da definire')} · ${periodo(prossima.dal, prossima.al)}${prossima.nota ? ' · ' + esc(prossima.nota) : ''}</div></div></div>` : ''}
       ${prossime.length > 1 ? `<div class="lista">${prossime.slice(1, 4).map((c) => `
         <div class="voce"><span class="giorno">${periodo(c.dal, c.al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(c.nome))}</div><div class="info">${esc(c.luogo ? nomeProprio(c.luogo) : 'luogo da definire')}${c.nota ? ' · ' + esc(c.nota) : ''}</div></div></div>`).join('')}</div>${link('calendario', 'indietro', `Tutto il calendario · ${prossime.length} gare`)}` : ''}
+      ${com.length ? `<div class="etichetta">Comunicati della federazione${link('comunicati', 'verde', `vedi tutti e ${com.length}`)}</div><div class="lista">${com.slice(0, 3).map(rigaComunicato).join('')}</div>` : ''}
       ${altre.length ? etichetta('Risultati recenti') + `<div class="lista">${altre.slice(0, 5).map((e) => link(`e/${e.id}`, 'voce', `
         <span class="giorno passato">${periodo(e.dal, e.al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(e.nome))}</div><div class="info">${esc(nomeProprio(e.luogo))} · ${e.gare} gare · ${e.atleti} atleti</div></div>${freccia}`)).join('')}</div>` : ''}
       <p class="piccolo" id="controllo"></p>
@@ -706,6 +733,22 @@ async function vistaArchivio() {
     <p class="piccolo">Nell'archivio federale restano solo le classifiche finali. Batterie e turni si conservano solo se l'app li salva finché la bacheca è online.</p>`;
 }
 
+async function vistaComunicati() {
+  const tutti = await comunicati();
+  const anni = [...new Set(tutti.map((c) => c.anno))].sort((a, b) => b - a);
+  const scelto = Number(filtri.get('comunicati')) || anni[0];
+  const lista = tutti.filter((c) => c.anno === scelto);
+  const mesi = new Map();
+  for (const c of lista) { const m = c.data ? c.data.slice(0, 7) : ''; if (!mesi.has(m)) mesi.set(m, []); mesi.get(m).push(c); }
+  return `
+    <header class="testata"><div class="riga-alta">${indietro('', 'Gare')}${torna('')}</div><h1>Comunicati ufficiali</h1><div class="sotto">Federazione Italiana Sport Rotellistici · pattinaggio corsa${lista.length ? ` · ${lista.length} nel ${scelto}` : ''}</div></header>
+    ${anni.length > 1 ? `<div class="filtri" role="group" aria-label="Anno">${anni.map((a) => `<button type="button" data-filtro="${a}" aria-pressed="${a === scelto}">${a}</button>`).join('')}</div>` : ''}
+    ${lista.length ? `<div class="cerca">${lente}<label for="filtro-comunicati" hidden>Cerca nei comunicati</label><input id="filtro-comunicati" type="search" autocomplete="off" placeholder="Cerca nei comunicati: ranking, Pescara, raduno…"></div>` : '<p class="vuoto">Nessun comunicato da mostrare in questo momento.</p>'}
+    ${[...mesi].map(([m, righe]) => `<section class="mese-comunicati">${etichetta(m ? `${MESI_NOMI[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}` : 'Senza data', String(righe.length))}<div class="lista">${righe.map(rigaComunicato).join('')}</div></section>`).join('')}
+    <p class="vuoto" id="nessun-comunicato" hidden>Nessun comunicato con queste parole.</p>
+    <p class="piccolo">Elenco preso dalla pagina dei comunicati ufficiali della federazione e riletto ogni 4 ore. I documenti si aprono dal sito fisr.it.</p>`;
+}
+
 // ---------- navigazione ----------
 let rotta = decodeURIComponent((location.hash || '').replace(/^#\/?/, ''));
 let giro = 0;
@@ -731,6 +774,7 @@ async function disegna(inAlto = false, silenzioso = false) {
     else if (p[0] === 'archivio') html = await vistaArchivio();
     else if (p[0] === 'miei') html = await vistaMiei();
     else if (p[0] === 'calendario') html = await vistaCalendario();
+    else if (p[0] === 'comunicati') html = await vistaComunicati();
     else if (p[0] === 'cerca') html = await vistaCerca();
     else html = await vistaGare();
     if (mio !== giro) return;
@@ -740,7 +784,7 @@ async function disegna(inAlto = false, silenzioso = false) {
     if (mio !== giro) return;
     app.innerHTML = `<header class="testata">${indietro('', 'Gare')}</header><p class="vuoto">Non riesco a caricare questi dati. Controlla la connessione e riprova.</p><p class="piccolo">${esc(e.message)}</p>`;
   }
-  const scheda = !p[0] || p[0] === 'e' || p[0] === 'calendario' ? 'gare' : p[0] === 'archivio' ? 'archivio' : p[0] === 'miei' ? 'miei' : 'cerca';
+  const scheda = !p[0] || p[0] === 'e' || p[0] === 'calendario' || p[0] === 'comunicati' ? 'gare' : p[0] === 'archivio' ? 'archivio' : p[0] === 'miei' ? 'miei' : 'cerca';
   const senzaRete = document.getElementById('senza-rete');
   if (senzaRete) senzaRete.hidden = !daCopia;
   document.querySelectorAll('.barra a').forEach((a) => a.classList.toggle('attiva', a.dataset.tab === scheda));
@@ -781,13 +825,26 @@ document.addEventListener('click', (e) => {
     return;
   }
   const f = e.target.closest('button[data-filtro]');
-  if (f) { filtri.set(rotta.split('/')[0] === 'archivio' ? 'archivio' : rotta.split('/')[1], f.dataset.filtro); disegna(); return; }
+  if (f) { const [capo, sotto] = rotta.split('/'); filtri.set(capo === 'archivio' || capo === 'comunicati' ? capo : sotto, f.dataset.filtro); disegna(); return; }
   const v = e.target.closest('button[data-vista]');
   if (v) { rotta = v.dataset.vista; try { history.replaceState(null, '', '#/' + rotta); } catch { /* vedi sopra */ } disegna(); }
 });
 // il programma aperto resta aperto anche quando la pagina si aggiorna da sola
 document.addEventListener('toggle', (e) => { const d = e.target; if (d?.dataset?.programma) { if (d.open) programmaAperto.add(d.dataset.programma); else programmaAperto.delete(d.dataset.programma); } }, true);
-document.addEventListener('input', (e) => { if (e.target.id === 'q') { cercato = e.target.value; aggiornaCerca(); } });
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'q') { cercato = e.target.value; aggiornaCerca(); }
+  if (e.target.id === 'filtro-comunicati') {
+    // filtro sul posto: restano le righe che contengono tutte le parole scritte
+    const parole = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let visibili = 0;
+    for (const sez of document.querySelectorAll('.mese-comunicati')) {
+      let n = 0;
+      for (const r of sez.querySelectorAll('.comunicato')) { const si = parole.every((p) => r.dataset.testo.includes(p)); r.hidden = !si; if (si) n++; }
+      sez.hidden = !n; visibili += n;
+    }
+    const vuoto = document.getElementById('nessun-comunicato'); if (vuoto) vuoto.hidden = visibili > 0;
+  }
+});
 window.addEventListener('hashchange', () => {
   const r = decodeURIComponent((location.hash || '').replace(/^#\/?/, ''));
   if (r !== rotta) { if (storia[storia.length - 1] === r) storia.pop(); else storia.push(rotta); rotta = r; disegna(true); }
