@@ -43,8 +43,25 @@ async function eventi() {
 // Nelle gare senza cronometro alcune segreterie scrivono come "tempo" l'ordine d'arrivo: 01.000 al primo, 02.000 al secondo...
 // Non sono tempi: qui si tolgono, così l'app mostra posizione e punti invece di "1.000".
 const tempoFinto = (r) => r && r.ms != null && r.pos != null && r.ms === r.pos * 1000;
+// "Gare abbinate": la segreteria fa correre insieme due categorie e la bacheca le scrive in coda alla specialità
+// ("3000 m punti SENIORES F,ALLIEVI F"). Si riscrive in modo leggibile e si tengono da parte i pezzi.
+function sistemaAbbinata(g) {
+  if (!g || g.abb || !/abbinat/i.test(g.categoria || '')) return;
+  const pezzi = String(g.specialita || '').split(/\s*,\s*/);
+  const primo = pezzi[0].match(/^(.*?)\s+([A-ZÀ-Ý][A-ZÀ-Ý0-9 ]*\s[FM])$/);
+  if (!primo) return;
+  const cats = [primo[2], ...pezzi.slice(1)].map((c) => c.trim().match(/^(.+)\s([FM])$/)).filter(Boolean).map((m) => ({ cat: m[1], sesso: m[2] }));
+  if (!cats.length) return;
+  g.abb = { spec: primo[1], cats };
+  g.specialita = `${primo[1]} · ${cats.map((c) => categoria(c.cat, c.sesso)).join(' + ')}`;
+}
 function senzaTempiFinti(dati) {
   if (!dati || dati.puliti) return dati;
+  // una gara pubblicata solo con la classifica finale non ha turni: per il resto dell'app è un elenco vuoto, non un campo che manca
+  if (dati.categoria !== undefined && !Array.isArray(dati.turni)) dati.turni = [];
+  for (const g of dati.gare || []) if (!Array.isArray(g.turni)) g.turni = [];
+  sistemaAbbinata(dati);
+  for (const g of dati.gare || []) sistemaAbbinata(g);
   for (const g of dati.gare || []) if (g.primo && g.primo.ms === 1000) g.primo.ms = null;        // nell'indice dell'evento il vincitore ha solo ms
   for (const r of dati.classifica || []) if (tempoFinto(r)) { r.ms = null; delete r.tempo; }
   for (const t of dati.turni || []) for (const b of Array.isArray(t.risultati) ? t.risultati : []) for (const r of b.righe || []) if (tempoFinto(r)) { r.ms = null; delete r.tempo; }
@@ -215,7 +232,7 @@ const filtri = new Map();
 // L'ordine è quello del programma della giornata; quelle che il programma non nomina (giorni prima) vanno in fondo.
 function gareDisputate(ev) {
   const posto = new Map();
-  leggiProgramma(ev).numerate.forEach((r, i) => { if (r.chiave != null) posto.set(String(r.chiave), i); });
+  leggiProgramma(ev).numerate.forEach((r, i) => { for (const c of r.chiavi || []) posto.set(String(c), i); });
   return ev.gare.filter((g) => g.primo || g.classificati)
     .map((g) => ({ g, ordine: posto.has(String(g.chiave)) ? posto.get(String(g.chiave)) : -1000 + (Number(g.numero) || 0) }))
     .sort((a, b) => b.ordine - a.ordine).map((x) => x.g);
@@ -487,11 +504,35 @@ const CATEGORIE_SCRITTE = [[/\br\s?12\b/g, 'ragazzi 12'], [/\bjunior\b/g, 'junio
 const paroleDi = (s) => CATEGORIE_SCRITTE.reduce((t, [re, nome]) => t.replace(re, nome), String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/(\d)\.(\d{3})(?!\d)/g, '$1$2').replace(/(\d)([a-z])/g, '$1 $2').replace(/[.\-()',:]/g, ' ').replace(/\bfemm\w*/g, 'f').replace(/\bmasch\w*/g, 'm')).split(/\s+/).filter(Boolean);
 const TURNI_SCRITTI = [[/^qual/, 'QUALIFICAZIONE'], [/^semi/, 'SEMIFINALE'], [/^final|^finl/, 'FINALE'], [/^quart/, 'QUARTI']];
 const turnoScritto = (w) => { for (const [re, nome] of TURNI_SCRITTI) if (re.test(w)) return nome; return null; };
+// Una riga del programma può valere per più categorie: "MASTER OVER 30-40-50-60 F ..." oppure "ALLIEVI E SENIOR F ..."
+function gruppoDiCategorie(w) {
+  if (w[0] === 'master' && w[1] === 'over') {
+    let i = 2; const eta = [];
+    while (/^\d+$/.test(w[i] || '')) eta.push(w[i++]);
+    return eta.length > 1 && /^[fm]$/.test(w[i] || '') ? { cats: eta.map((e) => ['master', 'over', e]), sesso: w[i], resto: w.slice(i + 1), nome: `Master Over ${eta.join('-')} ${w[i].toUpperCase()}` } : null;
+  }
+  const iS = w.findIndex((x) => /^[fm]$/.test(x));
+  if (iS < 3 || !w.slice(0, iS).includes('e')) return null;
+  const cats = [[]];
+  for (const x of w.slice(0, iS)) { if (x === 'e') cats.push([]); else cats[cats.length - 1].push(x); }
+  if (!cats.every((c) => c.length)) return null;
+  return { cats, sesso: w[iS], resto: w.slice(iS + 1), nome: cats.map((c) => categoria(c.join(' ').toUpperCase(), w[iS].toUpperCase())).join(' + ') };
+}
 function leggiProgramma(ev) {
-  const gare = ev.gare.map((g) => ({ g, cat: [...paroleDi(g.categoria), ...(g.sesso ? [g.sesso.toLowerCase()] : [])], spec: paroleDi(g.specialita) }));
+  const gare = ev.gare.map((g) => ({ g, cat: [...paroleDi(g.categoria), ...(g.sesso ? [g.sesso.toLowerCase()] : [])], spec: paroleDi(g.abb ? g.abb.spec : g.specialita) }));
   const cifre = (a) => a.filter((x) => /\d/.test(x)).join(' ');
+  const dentro = (a, b) => a.length > 0 && a.every((x) => b.includes(x));
+  const stessaSpec = (x, spec) => cifre(x.spec) === cifre(spec) && (dentro(spec, x.spec) || dentro(x.spec, spec));
+  const uguali = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  const quanteBatterie = (n) => (n ? `${n} ${n === 1 ? 'batteria' : 'batterie'}` : '');
+  // cosa resta dopo la categoria: la specialità e, se c'è, il nome del turno
+  const codaDi = (resto) => {
+    const iT = resto.findIndex((x) => turnoScritto(x));
+    return { nomeTurno: iT >= 0 ? turnoScritto(resto[iT]) : null, spec: (iT >= 0 ? resto.slice(0, iT) : resto).filter((x, i, a) => !(/^batt/.test(x) || (/^\d+$/.test(x) && /^batt/.test(a[i + 1] || '')))) };
+  };
   let giorno = null;
-  const righe = (ev.programma || []).map((p) => {
+  // primo passo: a quali gare porta ogni riga
+  const bozze = (ev.programma || []).map((p) => {
     if (!p.n) {
       const d = /programma/i.test(p.testo) && p.testo.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
       if (d) giorno = `${d[3].length === 2 ? '20' + d[3] : d[3]}-${d[2].padStart(2, '0')}-${d[1].padStart(2, '0')}`;
@@ -499,29 +540,63 @@ function leggiProgramma(ev) {
     }
     const w = paroleDi(p.testo);
     const batterie = Number((p.testo.match(/(\d+)\s*batt/i) || [])[1]) || null;
+    const gruppo = gruppoDiCategorie(w);
+    if (gruppo) {
+      const { nomeTurno, spec } = codaDi(gruppo.resto);
+      const voluti = gruppo.cats.map((c) => [...c, gruppo.sesso]);
+      const trovate = [];
+      // la gara abbinata che le contiene tutte, oppure una gara per categoria
+      const abbinata = gare.find((x) => x.g.abb && x.g.abb.cats.length === voluti.length && voluti.every((v) => x.g.abb.cats.some((c) => uguali([...paroleDi(c.cat), c.sesso.toLowerCase()], v))) && stessaSpec(x, spec));
+      // (la gara abbinata ha solo l'ordine di partenza: risultati e classifiche escono poi categoria per categoria)
+      if (abbinata) trovate.push(abbinata.g);
+      for (const v of voluti) { const sue = gare.filter((x) => uguali(x.cat, v) && stessaSpec(x, spec)); if (sue.length === 1) trovate.push(sue[0].g); }
+      const specScritta = trovate[0] ? (trovate[0].abb ? trovate[0].abb.spec : trovate[0].specialita) : spec.join(' ');
+      return { n: p.n, gare: trovate, nomeTurno, batterie, nome: `${gruppo.nome} · ${specScritta}`, piu: !abbinata, attese: voluti.length };
+    }
     const stessaCat = gare.filter((x) => x.cat.every((c, i) => w[i] === c));
     const lungo = Math.max(0, ...stessaCat.map((x) => x.cat.length));
-    const resto = w.slice(lungo);
-    const iT = resto.findIndex((x) => turnoScritto(x));
-    const nomeTurno = iT >= 0 ? turnoScritto(resto[iT]) : null;
-    const spec = (iT >= 0 ? resto.slice(0, iT) : resto).filter((x, i, a) => !(/^batt/.test(x) || (/^\d+$/.test(x) && /^batt/.test(a[i + 1] || ''))));
-    const dentro = (a, b) => a.length > 0 && a.every((x) => b.includes(x));
-    const trovate = stessaCat.filter((x) => x.cat.length === lungo && cifre(x.spec) === cifre(spec) && (dentro(spec, x.spec) || dentro(x.spec, spec)));
+    const { nomeTurno, spec } = codaDi(w.slice(lungo));
+    const trovate = stessaCat.filter((x) => x.cat.length === lungo && stessaSpec(x, spec));
     // se i numeri non aiutano ("destrezza S" contro "Destrezza 3") basta la parola della specialità, purché nella categoria ce ne sia una sola
     const perParola = trovate.length ? [] : stessaCat.filter((x) => x.cat.length === lungo && spec[0]?.length >= 5 && x.spec[0] === spec[0]);
     const g = trovate.length === 1 ? trovate[0].g : perParola.length === 1 ? perParola[0].g : (trovate.find((x) => x.spec.join(' ') === spec.join(' ')) || {}).g;
-    if (!g) {
-      // gara che la bacheca non pubblica (o scritta in un modo che non riconosco): resta il testo della segreteria
-      const m = p.testo.match(/^(.+?)\s+(F|M|FEMM\w*\.?|MASCH\w*\.?)\s+(.*)$/i);
-      const coda = m ? m[3].replace(/\s*[-–]?\s*\(?\b(QUALIF|SEMIF|FINAL|QUART)\w*\.?.*$/i, '').replace(/[\s\-–]+$/, '') : '';
-      return { n: p.n, nome: m ? `${categoria(m[1], m[2][0].toUpperCase())} · ${coda || m[3]}` : p.testo, info: [nomeTurno ? TURNO[nomeTurno] : '', batterie ? `${batterie} ${batterie === 1 ? 'batteria' : 'batterie'}` : ''].filter(Boolean).join(' · '), stato: 'ignoto' };
-    }
-    // se il programma nomina un turno che la bacheca non ha ancora pubblicato, la riga resta "da correre": non le si presta il turno di prima
-    const senzaNome = g.turni.length === 1 && !g.turni[0].nome ? g.turni[0] : null;
-    const t = nomeTurno ? g.turni.find((x) => (x.nome || '').toUpperCase().startsWith(nomeTurno.slice(0, 5))) || (nomeTurno === 'FINALE' ? senzaNome : null) : g.turni[g.turni.length - 1];
-    const stato = t?.risultati ? 'fatto' : t?.partenza ? 'partenza' : 'attesa';
-    const rotta = `e/${ev.id}/g/${g.chiave}` + (t?.risultati ? `/t${t.n}` : t?.partenza ? `/p${t.n}` : '');
-    return { n: p.n, nome: `${categoria(g.categoria, g.sesso)} · ${g.specialita}`, info: [t?.nome ? turno(t) : nomeTurno ? TURNO[nomeTurno] : '', batterie ? `${batterie} ${batterie === 1 ? 'batteria' : 'batterie'}` : ''].filter(Boolean).join(' · '), stato, rotta, chiave: g.chiave, turnoN: t?.n };
+    if (g) return { n: p.n, gare: [g], nomeTurno, batterie, nome: `${categoria(g.categoria, g.sesso)} · ${g.specialita}` };
+    // gara che la bacheca non pubblica (o scritta in un modo che non riconosco): resta il testo della segreteria
+    const m = p.testo.match(/^(.+?)\s+(F|M|FEMM\w*\.?|MASCH\w*\.?)\s+(.*)$/i);
+    const coda = m ? m[3].replace(/\s*[-–]?\s*\(?\b(QUALIF|SEMIF|FINAL|QUART)\w*\.?.*$/i, '').replace(/[\s\-–]+$/, '') : '';
+    return { n: p.n, gare: [], nomeTurno, batterie, nome: m ? `${categoria(m[1], m[2][0].toUpperCase())} · ${coda || m[3]}` : p.testo };
+  });
+  // secondo passo: quale turno. Prima per nome; poi, se il programma lo chiama in un altro modo ("quarti" per la "qualificazione"),
+  // per posto: la prima riga di quella gara con il suo primo turno, purché nessun'altra riga lo abbia già preso per nome.
+  const perNome = (g, nome) => (nome ? g.turni.find((x) => (x.nome || '').toUpperCase().startsWith(nome.slice(0, 5))) || (nome === 'FINALE' && g.turni.length === 1 && !g.turni[0].nome ? g.turni[0] : null) : g.turni[g.turni.length - 1]) || null;
+  const presi = new Map(), posti = new Map();
+  for (const r of bozze) for (const g of r.gare || []) {
+    const t = perNome(g, r.nomeTurno);
+    if (t && r.nomeTurno) { if (!presi.has(g.chiave)) presi.set(g.chiave, new Set()); presi.get(g.chiave).add(t.n); }
+  }
+  const turnoDi = (r, g) => {
+    const k = posti.get(g.chiave) || 0; posti.set(g.chiave, k + 1);
+    const t = perNome(g, r.nomeTurno);
+    if (t || !r.nomeTurno) return t;
+    const alPosto = g.turni[k];
+    return alPosto && !presi.get(g.chiave)?.has(alPosto.n) ? alPosto : null;
+  };
+  const righe = bozze.map((r) => {
+    if (r.titolo) return r;
+    if (!r.gare.length) return { n: r.n, nome: r.nome, info: [r.nomeTurno ? TURNO[r.nomeTurno] : '', quanteBatterie(r.batterie)].filter(Boolean).join(' · '), stato: 'ignoto' };
+    const pezzi = r.gare.map((g) => {
+      const t = turnoDi(r, g);
+      const finita = !g.turni.length && (g.primo || g.classificati);          // gara pubblicata solo con la classifica
+      const stato = t?.risultati || finita ? 'fatto' : t?.partenza ? 'partenza' : 'attesa';
+      return { g, t, stato, rotta: `e/${ev.id}/g/${g.chiave}` + (t?.risultati ? `/t${t.n}` : t?.partenza ? `/p${t.n}` : finita ? '/c' : '') };
+    });
+    const singole = pezzi.filter((x) => !x.g.abb);
+    const chiusa = pezzi.every((x) => x.stato === 'fatto') || (r.attese && singole.length === r.attese && singole.every((x) => x.stato === 'fatto'));
+    const stato = chiusa ? 'fatto' : pezzi.some((x) => x.stato !== 'attesa') ? 'partenza' : 'attesa';
+    const guida = chiusa ? (singole[0] || pezzi[0]) : pezzi.find((x) => x.stato !== 'fatto') || pezzi[0];   // dove porta la riga: alla prima gara ancora aperta
+    const t = pezzi[0].t;
+    const info = [t?.nome ? turno(t) : r.nomeTurno ? TURNO[r.nomeTurno] : '', r.piu && pezzi.length > 1 ? `${pezzi.length} categorie` : '', quanteBatterie(r.batterie)].filter(Boolean).join(' · ');
+    return { n: r.n, nome: r.nome, info, stato, rotta: guida.rotta, chiave: guida.g.chiave, chiavi: pezzi.map((x) => x.g.chiave), turnoN: guida.t?.n };
   });
   const numerate = righe.filter((r) => r.n);
   const ultimaFatta = numerate.map((r) => r.stato).lastIndexOf('fatto');
