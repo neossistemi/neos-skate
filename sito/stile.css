@@ -247,3 +247,5 @@ details summary { list-style: none; }
 /* home: ultime gare disputate */
 .altre-gare summary { color: var(--verde); font-weight: 600; }
 .altre-gare summary span { color: var(--tenue); }
+
+.conto .giorni.oggi b { font-size: 22px; line-height: 30px; }
