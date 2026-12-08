@@ -243,3 +243,7 @@ details summary { list-style: none; }
 .voce.comunicato[hidden], .mese-comunicati[hidden] { display: none; }
 .mese-comunicati { display: flex; flex-direction: column; gap: 4px; }
 .mese-comunicati .etichetta::first-letter { text-transform: uppercase; }
+
+/* home: ultime gare disputate */
+.altre-gare summary { color: var(--verde); font-weight: 600; }
+.altre-gare summary span { color: var(--tenue); }

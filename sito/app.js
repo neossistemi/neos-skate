@@ -211,6 +211,32 @@ function cartaEvento(e, viva = false) {
 let cercato = '';
 const filtri = new Map();
 
+// Le gare già concluse di una manifestazione (hanno la classifica finale), dalla più recente.
+// L'ordine è quello del programma della giornata; quelle che il programma non nomina (giorni prima) vanno in fondo.
+function gareDisputate(ev) {
+  const posto = new Map();
+  leggiProgramma(ev).numerate.forEach((r, i) => { if (r.chiave != null) posto.set(String(r.chiave), i); });
+  return ev.gare.filter((g) => g.primo || g.classificati)
+    .map((g) => ({ g, ordine: posto.has(String(g.chiave)) ? posto.get(String(g.chiave)) : -1000 + (Number(g.numero) || 0) }))
+    .sort((a, b) => b.ordine - a.ordine).map((x) => x.g);
+}
+function rigaDisputata(id, g) {
+  const p = g.primo || {};
+  const chi = p.atleta ? `${ordinale(1, g.sesso)} ${nomeProprio(p.atleta)}${p.societa ? ' · ' + p.societa : ''}` : p.societa ? `1ª ${p.societa}` : 'classifica finale';
+  const v = p.ms != null ? tempo(p.ms) : typeof p.valore === 'number' ? `${p.valore} pt` : '';
+  return link(`e/${id}/g/${g.chiave}/c`, 'voce', `<div class="corpo"><div class="nome">${esc(categoria(g.categoria, g.sesso))} · ${esc(g.specialita)}</div><div class="info">${esc(chi)}</div></div>${v ? `<div class="lato"><b class="verde">${esc(v)}</b></div>` : ''}${freccia}`);
+}
+const rigaManifestazione = (e) => link(`e/${e.id}`, 'voce', `
+        <span class="giorno passato">${periodo(e.dal, e.al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(e.nome))}</div><div class="info">${esc(nomeProprio(e.luogo))} · ${e.gare} gare · ${e.atleti} atleti</div></div>${freccia}`);
+function riquadroDisputate(ev, quante = 3) {
+  const fatte = ev ? gareDisputate(ev) : [];
+  if (!fatte.length) return '';
+  const chiave = `disputate-${ev.id}`, altre = fatte.slice(quante);
+  return `${etichetta('Ultime gare disputate', `${fatte.length} conclus${fatte.length === 1 ? 'a' : 'e'}`)}
+    <div class="lista">${fatte.slice(0, quante).map((g) => rigaDisputata(ev.id, g)).join('')}</div>
+    ${altre.length ? `<details class="altre-gare" data-programma="${esc(chiave)}"${programmaAperto.has(chiave) ? ' open' : ''}><summary>Vedi le altre ${altre.length}<span>dalla più recente</span></summary><div class="lista">${altre.map((g) => rigaDisputata(ev.id, g)).join('')}</div></details>` : ''}`;
+}
+
 async function vistaGare() {
   const [ev, cal, com] = await Promise.all([eventi(), calendario(), comunicati().catch(() => [])]);
   const prossime = cal.filter((c) => c.al >= oggi());
@@ -218,7 +244,8 @@ async function vistaGare() {
   const diretta = ultima && inDiretta(ultima.aggiornato);
   const prossima = prossime[0];
   const giorni = prossima ? Math.max(0, Math.round((Date.parse(prossima.dal) - Date.parse(oggi())) / 86400000)) : null;
-  const miei = ultima && haPreferiti() ? riquadroMiei(await evento(ultima.id).then(mieiInEvento).catch(() => null), 3) : '';
+  const pieno = ultima ? await evento(ultima.id).catch(() => null) : null;
+  const miei = pieno && haPreferiti() ? riquadroMiei(await mieiInEvento(pieno).catch(() => null), 3) : '';
   return `
     <section class="eroe">
       <canvas id="pista" aria-hidden="true"></canvas>
@@ -239,13 +266,12 @@ async function vistaGare() {
         <div class="numeri"><div><b data-conta="${ultima.gare}">${ultima.gare}</b><span>gare</span></div><div><b data-conta="${ultima.atleti}">${ultima.atleti}</b><span>atleti</span></div><div><b data-conta="${ultima.societa}">${ultima.societa}</b><span>società</span></div></div>
         <span class="apri">Apri la gara ${freccia}</span>`) : '<p class="vuoto">Nessuna gara in archivio.</p>'}
       ${miei}
-      ${ultima ? etichetta('I vincitori', 'scorri') + `<div class="palco" id="palco" data-gara="${esc(ultima.id)}" tabindex="0" aria-label="Vincitori di ${esc(titolo(ultima.nome))}"><div class="podio fantasma"></div><div class="podio fantasma"></div></div>` : ''}
+      ${riquadroDisputate(pieno)}
       ${prossima ? `<div class="etichetta">Prossima gara${link('calendario', 'verde', `vedi tutte e ${prossime.length}`)}</div>` + `<div class="conto"><div class="giorni"><b data-conta="${giorni}">${giorni}</b><span>${giorni === 1 ? 'giorno' : 'giorni'}</span></div><div class="corpo"><div class="nome">${esc(titolo(prossima.nome))}</div><div class="info">${esc(prossima.luogo ? nomeProprio(prossima.luogo) : 'luogo da definire')} · ${periodo(prossima.dal, prossima.al)}${prossima.nota ? ' · ' + esc(prossima.nota) : ''}</div></div></div>` : ''}
       ${prossime.length > 1 ? `<div class="lista">${prossime.slice(1, 4).map((c) => `
         <div class="voce"><span class="giorno">${periodo(c.dal, c.al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(c.nome))}</div><div class="info">${esc(c.luogo ? nomeProprio(c.luogo) : 'luogo da definire')}${c.nota ? ' · ' + esc(c.nota) : ''}</div></div></div>`).join('')}</div>${link('calendario', 'indietro', `Tutto il calendario · ${prossime.length} gare`)}` : ''}
       ${com.length ? `<div class="etichetta">Comunicati della federazione${link('comunicati', 'verde', `vedi tutti e ${com.length}`)}</div><div class="lista">${com.slice(0, 3).map(rigaComunicato).join('')}</div>` : ''}
-      ${altre.length ? etichetta('Risultati recenti') + `<div class="lista">${altre.slice(0, 5).map((e) => link(`e/${e.id}`, 'voce', `
-        <span class="giorno passato">${periodo(e.dal, e.al, false)}</span><div class="corpo"><div class="nome">${esc(titolo(e.nome))}</div><div class="info">${esc(nomeProprio(e.luogo))} · ${e.gare} gare · ${e.atleti} atleti</div></div>${freccia}`)).join('')}</div>` : ''}
+      ${altre.length ? etichetta('Ultime manifestazioni', String(altre.length)) + `<div class="lista">${altre.slice(0, 3).map(rigaManifestazione).join('')}</div>` + (altre.length > 3 ? `<details class="altre-gare" data-programma="manifestazioni"${programmaAperto.has('manifestazioni') ? ' open' : ''}><summary>Vedi le altre ${altre.length - 3}<span>dalla più recente</span></summary><div class="lista">${altre.slice(3).map(rigaManifestazione).join('')}</div></details>` : '') : ''}
       <p class="piccolo" id="controllo"></p>
     </div>`;
 }
